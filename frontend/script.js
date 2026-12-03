@@ -1,1632 +1,2127 @@
-/**
- * script.js - Logjika kryesore JavaScript për Protein Interaction Visualizer
- * Përmban të gjitha funksionet për ndërveprimin me backend dhe 3D visualization
- */
 
-// ========================================
-// VARIABLAT GLOBALE
-// ========================================
+/* =========================================
+   PROTEINLAB — APPLICATION LOGIC
+========================================= */
 
-// Ruajtja e të dhënave të proteinave
-let proteinFiles = {};
-let proteinData = {};
-let currentViewer = null;
-let dockingData = null;
+"use strict";
 
-// Konfigurimi i API-së
-const API_BASE_URL = 'https://protein-interaction-api.vercel.app';
+/* =========================================
+   CONFIGURATION
+========================================= */
 
-// Cache për performancë më të mirë
-const cache = new Map();
+const API_BASE_URL =
+    "https://protein-interaction-api.vercel.app";
 
-// Gjendja e aplikacionit
-const appState = {
-    proteinsLoaded: 0,
-    isDocking: false,
-    currentModal: null
+const CONFIG = {
+    requestTimeout: 60000,
+    connectionTimeout: 8000,
+    cacheLimit: 5,
+    maxCacheBytes: 15000000,
+    background: "#090f19",
+    colors: {
+        protein1: "#60a5fa",
+        protein2: "#fb7185",
+        contact: "#c084fc"
+    }
 };
 
-// ========================================
-// INICIALIZATION
-// ========================================
+/* =========================================
+   APPLICATION STATE
+========================================= */
 
-/**
- * Inicializon aplikacionin kur faqja ngarkohet
- */
-document.addEventListener('DOMContentLoaded', function() {
-    console.log('🧬 Protein Interaction Visualizer u inicializua');
-    
-    // Inicializon viewer-in kryesor
+const state = {
+    proteins: {
+        1: null,
+        2: null
+    },
+
+    proteinFiles: {
+        1: null,
+        2: null
+    },
+
+    busy: false,
+    controller: null,
+    dockingData: null,
+
+    mainViewer: null,
+    modalViewer: null,
+    dockingViewer: null,
+
+    mainMode: null,
+    mainProtein: null,
+    mainInitialView: null,
+
+    dockingRepresentation: "cartoon",
+    contactsVisible: false,
+
+    currentModal: null,
+    previousFocus: null,
+
+    resizeTimer: null,
+    statusTimer: null
+};
+
+const cache = new Map();
+
+let cacheBytes = 0;
+
+/* =========================================
+   DOM HELPERS
+========================================= */
+
+const $ = id => document.getElementById(id);
+
+function createElement(tag, className, text) {
+    const element = document.createElement(tag);
+
+    if (className) {
+        element.className = className;
+    }
+
+    if (text !== undefined) {
+        element.textContent = text;
+    }
+
+    return element;
+}
+
+function displayValue(value) {
+    if (value === null || value === undefined || value === "") {
+        return "N/A";
+    }
+
+    if (Array.isArray(value)) {
+        return value.join(", ");
+    }
+
+    if (typeof value === "object") {
+        return JSON.stringify(value);
+    }
+
+    return String(value);
+}
+
+/* =========================================
+   INITIALIZATION
+========================================= */
+
+document.addEventListener("DOMContentLoaded", initializeApp);
+
+function initializeApp() {
     initializeMainViewer();
-    
-    // Shton event listener për keyboard shortcuts
-    setupKeyboardShortcuts();
-    
-    // Kontrollon lidhjen me backend
+    setupEvents();
+    updateDockingButton();
     checkBackendConnection();
-    
-    // Inicializon tooltips dhe help
-    initializeTooltips();
-    
-    // Setup për responsiveness
-    setupResponsiveHandlers();
-    
-    // Kontrollon dependencat
-    checkDependencies();
-    
-    console.log('✅ Aplikacioni është gati për përdorim');
-});
 
-/**
- * Inicializon viewer-in kryesor 3D
- */
+    console.log("ProteinLab initialized.");
+}
+
 function initializeMainViewer() {
+    if (!window.$3Dmol) {
+        showStatus(
+            "Biblioteka 3D nuk u ngarkua. Rifresko faqen.",
+            "error"
+        );
+
+        return;
+    }
+
     try {
-        const viewerElement = document.getElementById('viewer');
-        if (viewerElement && window.$3Dmol) {
-            currentViewer = $3Dmol.createViewer(viewerElement, {
-                defaultcolors: $3Dmol.rasmolElementColors
-            });
-            
-            // Vendos një mesazh fillestar
-            showViewerMessage('Ngarkoni proteina për të filluar vizualizimin');
-            
-            console.log('✅ Viewer 3D u inicializua me sukses');
-        } else {
-            console.error('❌ Gabim në inicializimin e viewer 3D');
-            showToast('Gabim në ngarkimin e viewer 3D', 'error');
-        }
+        state.mainViewer = $3Dmol.createViewer(
+            $("viewer"),
+            {
+                backgroundColor: CONFIG.background,
+                antialias: true
+            }
+        );
+
+        state.mainViewer.render();
+
     } catch (error) {
-        console.error('❌ Gabim në inicializimin e viewer:', error);
-        showToast('Gabim në inicializimin e viewer 3D', 'error');
+        console.error(error);
+
+        showStatus(
+            "Vizualizimi 3D nuk mund të inicializohet. Kontrollo WebGL.",
+            "error"
+        );
     }
 }
 
-/**
- * Tregon një mesazh në viewer kur nuk ka strukturë të ngarkuar
- */
-function showViewerMessage(message) {
-    const viewerElement = document.getElementById('viewer');
-    if (viewerElement) {
-        viewerElement.innerHTML = `
-            <div style="display: flex; align-items: center; justify-content: center; height: 100%; 
-                        color: #757575; font-size: 1.2rem; text-align: center; padding: 2rem;">
-                <div>
-                    <div style="font-size: 3rem; margin-bottom: 1rem;">🧬</div>
-                    <div>${message}</div>
-                </div>
-            </div>
-        `;
-    }
-}
+/* =========================================
+   EVENTS
+========================================= */
 
-/**
- * Kontrollon lidhjen me backend API
- */
-async function checkBackendConnection() {
-    try {
-        const response = await fetch(`${API_BASE_URL}/`, {
-            method: 'GET'
-        });
-        
-        if (response.ok) {
-            console.log('✅ Lidhja me backend u vendos me sukses');
-            showToast('Lidhja me serverin është aktive', 'success');
-        } else {
-            throw new Error('Backend nuk u arrit');
+function setupEvents() {
+
+    [1, 2].forEach(number => {
+
+        $(`protein${number}`).addEventListener(
+            "keydown",
+            event => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    loadProtein(number);
+                }
+            }
+        );
+
+        $(`protein${number}`).addEventListener(
+            "input",
+            () => handleProteinInput(number)
+        );
+    });
+
+    window.addEventListener("resize", scheduleResize);
+
+    document.addEventListener(
+        "fullscreenchange",
+        scheduleResize
+    );
+
+    document.addEventListener("keydown", event => {
+
+        if (event.key === "Escape") {
+
+            if (state.currentModal) {
+                closeModal(state.currentModal);
+            }
         }
-    } catch (error) {
-        console.error('❌ Gabim në lidhjen me backend:', error);
-        showToast('Gabim në lidhjen me serverin. Kontrolloni nëse backend është aktiv.', 'error');
-    }
-}
 
-/**
- * Setup për keyboard shortcuts
- */
-function setupKeyboardShortcuts() {
-    document.addEventListener('keydown', function(event) {
-        // ESC për mbylljen e modaleve
-        if (event.key === 'Escape') {
-            closeAllModals();
-        }
-        
-        // Ctrl+Enter për docking
-        if (event.ctrlKey && event.key === 'Enter') {
-            if (appState.proteinsLoaded >= 2) {
+        if (
+            (event.ctrlKey || event.metaKey) &&
+            event.key === "Enter"
+        ) {
+            event.preventDefault();
+
+            if (!$("dockButton").disabled) {
                 combineProteins();
             }
         }
-        
-        // F11 për fullscreen të viewer
-        if (event.key === 'F11') {
-            event.preventDefault();
-            toggleFullscreen();
-        }
-        
-        // Ctrl+R për reset viewer
-        if (event.ctrlKey && event.key === 'r') {
-            event.preventDefault();
-            resetViewer();
+
+        if (
+            event.key === "Tab" &&
+            state.currentModal
+        ) {
+            trapModalFocus(event);
         }
     });
 }
 
-/**
- * Setup për responsive behavior
- */
-function setupResponsiveHandlers() {
-    window.addEventListener('resize', function() {
-        // Përditëso viewer kur ndryshon madhësia e dritares
-        if (currentViewer) {
-            setTimeout(() => {
-                currentViewer.resize();
-            }, 100);
-        }
-    });
-}
+function scheduleResize() {
+    clearTimeout(state.resizeTimer);
 
-/**
- * Inicializon tooltips dhe help system
- */
-function initializeTooltips() {
-    // Shton tooltips për butonët
-    const buttons = document.querySelectorAll('[title]');
-    buttons.forEach(button => {
-        button.addEventListener('mouseenter', showTooltip);
-        button.addEventListener('mouseleave', hideTooltip);
-    });
-}
+    state.resizeTimer = setTimeout(() => {
 
-// ========================================
-// FUNKSIONET KRYESORE
-// ========================================
-
-/**
- * Ngarkon një proteinë nga API
- */
-async function loadProtein(proteinNumber) {
-    const inputId = `protein${proteinNumber}`;
-    const proteinName = document.getElementById(inputId).value.trim();
-    
-    if (!proteinName) {
-        showToast('Vendosni emrin e proteinës', 'warning');
-        return;
-    }
-    
-    // Kontrollon cache-in
-    const cacheKey = `protein_${proteinName.toLowerCase()}`;
-    if (cache.has(cacheKey)) {
-        console.log(`📦 Proteina "${proteinName}" u gjet në cache`);
-        const cachedData = cache.get(cacheKey);
-        handleProteinData(cachedData, proteinNumber);
-        return;
-    }
-    
-    showLoading(true, `Duke kërkuar proteinën "${proteinName}"...`);
-    
-    try {
-        const response = await fetch(`${API_BASE_URL}/protein`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ protein: proteinName })
-        });
-        
-        const data = await response.json();
-        
-        if (!response.ok) {
-            throw new Error(data.error || 'Gabim i panjohur në server');
-        }
-        
-        // Ruaj në cache
-        cache.set(cacheKey, data);
-        
-        // Procesoj të dhënat
-        handleProteinData(data, proteinNumber);
-        
-        console.log(`✅ Proteina "${proteinName}" u ngarkua me sukses`);
-        
-    } catch (error) {
-        console.error(`❌ Gabim në ngarkimin e proteinës "${proteinName}":`, error);
-        showToast(`Gabim: ${error.message}`, 'error');
-    } finally {
-        showLoading(false);
-    }
-}
-
-/**
- * Trajton të dhënat e proteinës pas ngarkimit
- */
-function handleProteinData(data, proteinNumber) {
-    // Ruaj të dhënat
-    proteinFiles[`file${proteinNumber}`] = data.file_path;
-    proteinData[`protein${proteinNumber}`] = data;
-    
-    // Përditëso gjendjen
-    appState.proteinsLoaded++;
-    
-    // Aktivizo butonin e docking nëse të dy proteinat janë ngarkuar
-    updateDockingButton();
-    
-    // Trego statusin
-    showStatus(`Proteina ${proteinNumber} u ngarkua: ${data.info.name}`, 'success');
-    
-    // Hap modalin me informacionet
-    showProteinModal(data.pdb_text, data.info, proteinNumber);
-}
-
-/**
- * Përditëson gjendjen e butonit të docking
- */
-function updateDockingButton() {
-    const dockButton = document.getElementById('dockButton');
-    if (dockButton) {
-        if (appState.proteinsLoaded >= 2) {
-            dockButton.disabled = false;
-            dockButton.querySelector('.button-subtext').textContent = 'Klikoni për të simuluar bashkimin';
-            dockButton.classList.add('animate-bounce');
-        } else {
-            dockButton.disabled = true;
-            dockButton.querySelector('.button-subtext').textContent = 'Ngarko të dy proteinat fillimisht';
-            dockButton.classList.remove('animate-bounce');
-        }
-    }
-}
-
-/**
- * Simulon bashkimin e dy proteinava
- */
-async function combineProteins() {
-    const { file1, file2 } = proteinFiles;
-    
-    if (!file1 || !file2) {
-        showToast('Ngarko të dy proteinat para se t\'i bashkosh', 'warning');
-        return;
-    }
-    
-    if (appState.isDocking) {
-        showToast('Simulimi është në proces...', 'info');
-        return;
-    }
-    
-    appState.isDocking = true;
-    showLoading(true, 'Duke simuluar bashkimin e proteinave...');
-    
-    try {
-        const response = await fetch(`${API_BASE_URL}/dock`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ file1, file2 })
-        });
-        
-        const data = await response.json();
-        
-        if (!response.ok) {
-            throw new Error(data.error || 'Gabim në simulimin e bashkimit');
-        }
-        
-        // Ruaj të dhënat e docking
-        dockingData = data;
-        
-        // Vizualizo strukturën e kombinuar
-        await visualizeCombinedStructure(data);
-        
-        // Trego analizën
-        showDockingAnalysis(data);
-        
-        showStatus('Bashkimi u simulua me sukses!', 'success');
-        console.log('✅ Simulimi i bashkimit u përfundua me sukses');
-        
-    } catch (error) {
-        console.error('❌ Gabim në simulimin e bashkimit:', error);
-        showToast(`Gabim në simulim: ${error.message}`, 'error');
-    } finally {
-        appState.isDocking = false;
-        showLoading(false);
-    }
-}
-
-// ========================================
-// VIZUALIZIMI 3D
-// ========================================
-
-/**
- * Vizualizo strukturën e kombinuar në viewer kryesor
- */
-async function visualizeCombinedStructure(dockingData) {
-    if (!currentViewer || !dockingData.combined_pdb_content) {
-        throw new Error('Viewer ose të dhënat mungojnë');
-    }
-    
-    try {
-        // Pastro viewer-in
-        currentViewer.clear();
-        
-        // Ngarko strukturën e kombinuar
-        currentViewer.addModel(dockingData.combined_pdb_content, "pdb");
-        
-        // Ngjyros chain-et në mënyrë të ndryshme
-        currentViewer.setStyle({chain: 'A'}, { 
-            cartoon: { 
-                color: '#1e88e5',
-                opacity: 0.8 
-            } 
-        });
-        
-        currentViewer.setStyle({chain: 'B'}, { 
-            cartoon: { 
-                color: '#d32f2f',
-                opacity: 0.8 
-            } 
-        });
-        
-        // Shton etiketa
-        addProteinLabels();
-        
-        // Përqendro pamjen
-        currentViewer.zoomTo();
-        currentViewer.render();
-        
-        // Aktivo rotacionin automatik
-        startAutoRotation();
-        
-        console.log('✅ Struktura e kombinuar u vizualizua');
-        
-    } catch (error) {
-        console.error('❌ Gabim në vizualizimin e strukturës:', error);
-        throw error;
-    }
-}
-
-/**
- * Shton etiketa për proteinat
- */
-function addProteinLabels() {
-    if (!currentViewer) return;
-    
-    try {
-        // Etiketë për proteinën e parë
-        currentViewer.addLabel("Proteina 1", {
-            position: {x: -15, y: 0, z: 0},
-            backgroundColor: '#1e88e5',
-            fontColor: 'white',
-            fontSize: 14,
-            showBackground: true
-        });
-        
-        // Etiketë për proteinën e dytë
-        currentViewer.addLabel("Proteina 2", {
-            position: {x: 15, y: 0, z: 0},
-            backgroundColor: '#d32f2f',
-            fontColor: 'white',
-            fontSize: 14,
-            showBackground: true
-        });
-        
-    } catch (error) {
-        console.error('⚠️ Gabim në shtimin e etiketave:', error);
-    }
-}
-
-/**
- * Fillon rotacionin automatik
- */
-function startAutoRotation() {
-    if (!currentViewer) return;
-    
-    let angle = 0;
-    const rotationInterval = setInterval(() => {
-        if (currentViewer && !document.querySelector('.modal.show')) {
-            angle += 1;
-            currentViewer.rotate(1, 'y');
-            currentViewer.render();
-        }
-        
-        // Ndal rotacionin pas 30 sekondash
-        if (angle >= 360) {
-            clearInterval(rotationInterval);
-        }
-    }, 100);
-}
-
-// ========================================
-// MODAL MANAGEMENT
-// ========================================
-
-/**
- * Tregon modalin e informacioneve të proteinës
- */
-function showProteinModal(pdbText, info, proteinNumber) {
-    const modal = document.getElementById('proteinModal');
-    appState.currentModal = 'protein';
-    
-    // Vendos informacionet
-    document.getElementById('modalInfo').innerHTML = formatProteinInfo(info);
-    document.getElementById('modalStructureInfo').innerHTML = formatStructureInfo(info);
-    
-    // Krijon viewer për modal
-    createModalViewer('modalViewer', pdbText, proteinNumber);
-    
-    // Trego modalin
-    showModal(modal);
-}
-
-/**
- * Krijon viewer 3D për modal
- */
-function createModalViewer(containerId, pdbText, proteinNumber = 1) {
-    try {
-        const container = document.getElementById(containerId);
-        if (!container) return;
-        
-        // Pastro përmbajtjen e mëparshme
-        container.innerHTML = '';
-        
-        // Krijo viewer të ri
-        const modalViewer = $3Dmol.createViewer(container);
-        modalViewer.addModel(pdbText, "pdb");
-        
-        // Ngjyros sipas numrit të proteinës
-        const color = proteinNumber === 1 ? '#1e88e5' : '#d32f2f';
-        modalViewer.setStyle({}, { 
-            cartoon: { 
-                color: color,
-                opacity: 0.9 
-            } 
-        });
-        
-        modalViewer.zoomTo();
-        modalViewer.render();
-        
-        // Ruaj reference-in për kontroll më vonë
-        container._viewer = modalViewer;
-        
-    } catch (error) {
-        console.error('❌ Gabim në krijimin e modal viewer:', error);
-    }
-}
-
-/**
- * Formatimi i informacioneve të proteinës
- */
-function formatProteinInfo(info) {
-    return `
-        <div class="info-item">
-            <div class="info-label">Emri:</div>
-            <div class="info-value">${info.name || 'I panjohur'}</div>
-        </div>
-        <div class="info-item">
-            <div class="info-label">Organizmi:</div>
-            <div class="info-value">${info.organism || 'I panjohur'}</div>
-        </div>
-        <div class="info-item">
-            <div class="info-label">UniProt ID:</div>
-            <div class="info-value">${info.uniprot_id || 'I panjohur'}</div>
-        </div>
-        <div class="info-item">
-            <div class="info-label">Gjatësia:</div>
-            <div class="info-value">${info.length || 0} aminoacide</div>
-        </div>
-        <div class="info-item">
-            <div class="info-label">Funksioni:</div>
-            <div class="info-value">${info.function || 'I panjohur'}</div>
-        </div>
-    `;
-}
-
-/**
- * Formatimi i informacioneve të strukturës
- */
-function formatStructureInfo(info) {
-    return `
-        <div class="info-item">
-            <div class="info-label">Numri i atomeve:</div>
-            <div class="info-value">${info.atom_count || 0}</div>
-        </div>
-        <div class="info-item">
-            <div class="info-label">Cilësia e strukturës:</div>
-            <div class="info-value">${info.structure_quality || 'I panjohur'}</div>
-        </div>
-        <div class="info-item">
-            <div class="info-label">Rezolucioni:</div>
-            <div class="info-value">${info.resolution || 'N/A'}</div>
-        </div>
-        <div class="info-item">
-            <div class="info-label">Chain-et:</div>
-            <div class="info-value">${info.chain_count || 1}</div>
-        </div>
-        <div class="info-item">
-            <div class="info-label">Aminoacidet:</div>
-            <div class="info-value">${info.amino_acids ? info.amino_acids.join(', ') : 'N/A'}</div>
-        </div>
-    `;
-}
-
-/**
- * Tregon analizën e bashkimit
- */
-function showDockingAnalysis(dockingData) {
-    const modal = document.getElementById('dockingModal');
-    appState.currentModal = 'docking';
-    
-    // Krijon viewer për modal
-    createDockingModalViewer(dockingData.combined_pdb_content);
-    
-    // Vendos analizën
-    const analysis = dockingData.interaction_analysis;
-    document.getElementById('dockingAnalysis').innerHTML = formatDockingAnalysis(analysis);
-    
-    // Trego modalin
-    showModal(modal);
-}
-
-/**
- * Krijon viewer për modal të docking
- */
-function createDockingModalViewer(pdbContent) {
-    try {
-        const container = document.getElementById('dockingViewer');
-        if (!container) return;
-        
-        container.innerHTML = '';
-        
-        const viewer = $3Dmol.createViewer(container);
-        viewer.addModel(pdbContent, "pdb");
-        
-        // Ngjyros chain-et
-        viewer.setStyle({chain: 'A'}, { cartoon: { color: '#1e88e5' } });
-        viewer.setStyle({chain: 'B'}, { cartoon: { color: '#d32f2f' } });
-        
-        viewer.zoomTo();
-        viewer.render();
-        
-        container._viewer = viewer;
-        
-    } catch (error) {
-        console.error('❌ Gabim në krijimin e docking viewer:', error);
-    }
-}
-
-/**
- * Formatimi i analizës së bashkimit
- */
-function formatDockingAnalysis(analysis) {
-    return `
-        <div class="energy-display">
-            <div class="energy-value">${analysis.binding_energy}</div>
-            <div class="energy-unit">kcal/mol</div>
-        </div>
-        
-        <div class="info-item">
-            <div class="info-label">Forca e Ndërveprimit:</div>
-            <div class="info-value">${analysis.interaction_strength}</div>
-        </div>
-        
-        <div class="info-item">
-            <div class="info-label">Sipërfaqja e Kontaktit:</div>
-            <div class="info-value">${analysis.contact_surface_area} Ų</div>
-        </div>
-        
-        <div class="interactions-grid">
-            <div class="interaction-item">
-                <span class="interaction-count">${analysis.potential_interactions.hydrogen_bonds}</span>
-                <span class="interaction-label">Lidhje Hidrogeni</span>
-            </div>
-            <div class="interaction-item">
-                <span class="interaction-count">${analysis.potential_interactions.electrostatic_interactions}</span>
-                <span class="interaction-label">Ndërveprime Elektrostatike</span>
-            </div>
-            <div class="interaction-item">
-                <span class="interaction-count">${analysis.potential_interactions.hydrophobic_interactions}</span>
-                <span class="interaction-label">Ndërveprime Hidrofobike</span>
-            </div>
-            <div class="interaction-item">
-                <span class="interaction-count">${analysis.potential_interactions.van_der_waals}</span>
-                <span class="interaction-label">Forcat van der Waals</span>
-            </div>
-        </div>
-        
-        <div class="info-item">
-            <div class="info-label">Atomet totale:</div>
-            <div class="info-value">${analysis.total_atoms}</div>
-        </div>
-        
-        <div class="info-section">
-            <h4>Përmbledhje e Analizës</h4>
-            <p>${analysis.analysis_summary}</p>
-        </div>
-    `;
-}
-
-/**
- * Trego modal generik
- */
-function showModal(modal) {
-    if (modal) {
-        modal.style.display = 'flex';
-        modal.classList.add('show');
-        modal.setAttribute('aria-hidden', 'false');
-        
-        // Focus në modal për accessibility
-        const firstFocusable = modal.querySelector('button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
-        if (firstFocusable) {
-            firstFocusable.focus();
-        }
-    }
-}
-
-/**
- * Mbyll modalin e proteinës
- */
-function closeModal() {
-    const modal = document.getElementById('proteinModal');
-    closeModalGeneric(modal);
-}
-
-/**
- * Mbyll modalin e docking
- */
-function closeDockingModal() {
-    const modal = document.getElementById('dockingModal');
-    closeModalGeneric(modal);
-}
-
-/**
- * Mbyll modal generik
- */
-function closeModalGeneric(modal) {
-    if (modal) {
-        modal.style.display = 'none';
-        modal.classList.remove('show');
-        modal.setAttribute('aria-hidden', 'true');
-        
-        // Pastro viewer-in e modalit
-        const viewers = modal.querySelectorAll('[id$="Viewer"]');
-        viewers.forEach(viewerElement => {
-            viewerElement.innerHTML = '';
-        });
-        
-        appState.currentModal = null;
-    }
-}
-
-/**
- * Mbyll të gjitha modalet
- */
-function closeAllModals() {
-    closeModal();
-    closeDockingModal();
-    closeHelpModal();
-}
-
-// ========================================
-// UI HELPERS
-// ========================================
-
-/**
- * Tregon loading screen
- */
-function showLoading(show, message = 'Duke procesuar...') {
-    const loadingDiv = document.getElementById('loadingDiv');
-    const loadingText = document.getElementById('loadingText');
-    
-    if (loadingDiv) {
-        loadingDiv.style.display = show ? 'block' : 'none';
-        if (loadingText && message) {
-            loadingText.textContent = message;
-        }
-    }
-    
-    // Animacion i progress bar
-    if (show) {
-        animateProgressBar();
-    }
-}
-
-/**
- * Animacion për progress bar
- */
-function animateProgressBar() {
-    const progressBar = document.getElementById('progressBar');
-    if (progressBar) {
-        progressBar.style.width = '0%';
-        setTimeout(() => {
-            progressBar.style.width = '100%';
-        }, 100);
-    }
-}
-
-/**
- * Tregon status message
- */
-function showStatus(message, type = 'info') {
-    const statusDiv = document.getElementById('statusDisplay');
-    const statusMessage = document.getElementById('statusMessage');
-    const statusIcon = document.getElementById('statusIcon');
-    
-    if (statusDiv && statusMessage) {
-        // Icons për lloje të ndryshme statusesh
-        const icons = {
-            info: 'ℹ️',
-            success: '✅',
-            warning: '⚠️',
-            error: '❌'
-        };
-        
-        statusMessage.textContent = message;
-        if (statusIcon) {
-            statusIcon.textContent = icons[type] || icons.info;
-        }
-        
-        statusDiv.style.display = 'block';
-        statusDiv.className = `status-section ${type}`;
-        
-        // Auto-hide pas disa sekondash
-        setTimeout(() => {
-            if (statusDiv.style.display !== 'none') {
-                statusDiv.style.display = 'none';
+        try {
+            if (state.mainViewer) {
+                state.mainViewer.resize();
             }
-        }, 5000);
-    }
-}
 
-/**
- * Tregon toast notification
- */
-function showToast(message, type = 'info') {
-    const container = document.getElementById('toastContainer');
-    if (!container) {
-        // Krijon container nëse nuk ekziston
-        const toastContainer = document.createElement('div');
-        toastContainer.id = 'toastContainer';
-        toastContainer.className = 'toast-container';
-        document.body.appendChild(toastContainer);
-    }
-    
-    const finalContainer = document.getElementById('toastContainer');
-    const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
-    toast.textContent = message;
-    
-    finalContainer.appendChild(toast);
-    
-    // Auto-remove pas 4 sekondash
-    setTimeout(() => {
-        toast.remove();
-    }, 4000);
-}
+            if (
+                state.currentModal === "proteinModal" &&
+                state.modalViewer
+            ) {
+                state.modalViewer.resize();
+            }
 
-// ========================================
-// VIEWER CONTROLS
-// ========================================
+            if (
+                state.currentModal === "dockingModal" &&
+                state.dockingViewer
+            ) {
+                state.dockingViewer.resize();
+            }
 
-/**
- * Rivendos viewer-in në pozicionin fillestar
- */
-function resetViewer() {
-    if (currentViewer) {
-        currentViewer.zoomTo();
-        currentViewer.render();
-        showToast('Viewer u rivendos', 'info');
-    }
-}
-
-/**
- * Toggle fullscreen për viewer
- */
-function toggleFullscreen() {
-    const viewerElement = document.getElementById('viewer');
-    if (!viewerElement) return;
-    
-    if (document.fullscreenElement) {
-        document.exitFullscreen();
-    } else {
-        viewerElement.requestFullscreen().catch(err => {
-            console.error('Gabim në fullscreen:', err);
-            showToast('Fullscreen nuk u aktivizua', 'warning');
-        });
-    }
-}
-
-/**
- * Merr screenshot të viewer
- */
-function takeScreenshot() {
-    if (currentViewer) {
-        try {
-            const dataURL = currentViewer.pngURI();
-            
-            // Krijon link për download
-            const link = document.createElement('a');
-            link.download = `protein_structure_${Date.now()}.png`;
-            link.href = dataURL;
-            link.click();
-            
-            showToast('Screenshot u ruajt', 'success');
         } catch (error) {
-            console.error('Gabim në screenshot:', error);
-            showToast('Gabim në ruajtjen e screenshot', 'error');
+            console.warn("Viewer resize:", error);
         }
-    }
+
+    }, 180);
 }
 
-/**
- * Rrotullo viewer-in në modal
- */
-function rotateModalViewer() {
-    const modalViewer = document.getElementById('modalViewer')?._viewer;
-    if (modalViewer) {
-        modalViewer.rotate(90, 'y');
-        modalViewer.render();
-    }
-}
+/* =========================================
+   API REQUESTS
+========================================= */
 
-/**
- * Toggle pamja e docking viewer
- */
-function toggleDockingView() {
-    const dockingViewer = document.getElementById('dockingViewer')?._viewer;
-    if (dockingViewer) {
-        // Ndrysho stilin e vizualizimit
-        dockingViewer.setStyle({}, { 
-            stick: { 
-                radius: 0.2,
-                colorscheme: 'chain' 
-            } 
-        });
-        dockingViewer.render();
-    }
-}
+async function requestJSON(
+    endpoint,
+    options = {},
+    controller = new AbortController(),
+    timeout = CONFIG.requestTimeout
+) {
 
-/**
- * Thekso ndërveprimet në docking viewer
- */
-function highlightInteractions() {
-    const dockingViewer = document.getElementById('dockingViewer')?._viewer;
-    if (dockingViewer) {
-        // Shto efekte për zona të kontaktit
-        dockingViewer.addSphere({
-            center: {x: 0, y: 0, z: 0},
-            radius: 5.0,
-            color: '#7b1fa2',
-            alpha: 0.3
-        });
-        dockingViewer.render();
-        
-        showToast('Zonat e kontaktit u theksuan', 'info');
-    }
-}
+    const timeoutID = setTimeout(() => {
+        controller.abort();
+    }, timeout);
 
-// ========================================
-// EXPORT FUNCTIONS
-// ========================================
-
-/**
- * Eksporton strukturën PDB
- */
-function exportPDB() {
-    if (!dockingData || !dockingData.combined_pdb_content) {
-        showToast('Nuk ka strukturë për eksport', 'warning');
-        return;
-    }
-    
     try {
-        const blob = new Blob([dockingData.combined_pdb_content], {
-            type: 'text/plain'
-        });
-        
-        const link = document.createElement('a');
-        link.download = `combined_structure_${Date.now()}.pdb`;
-        link.href = URL.createObjectURL(blob);
-        link.click();
-        
-        showToast('Skedari PDB u eksportua', 'success');
-    } catch (error) {
-        console.error('Gabim në eksportimin e PDB:', error);
-        showToast('Gabim në eksportim', 'error');
-    }
-}
 
-/**
- * Eksporton imazh të strukturës
- */
-function exportImage() {
-    const dockingViewer = document.getElementById('dockingViewer')?._viewer;
-    if (dockingViewer) {
+        const response = await fetch(
+            `${API_BASE_URL}${endpoint}`,
+            {
+                ...options,
+
+                headers: {
+                    "Accept": "application/json",
+                    ...(options.headers || {})
+                },
+
+                signal: controller.signal
+            }
+        );
+
+        const rawText = await response.text();
+
+        let data;
+
         try {
-            const dataURL = dockingViewer.pngURI();
-            
-            const link = document.createElement('a');
-            link.download = `docking_structure_${Date.now()}.png`;
-            link.href = dataURL;
-            link.click();
-            
-            showToast('Imazhi u eksportua', 'success');
-        } catch (error) {
-            console.error('Gabim në eksportimin e imazhit:', error);
-            showToast('Gabim në eksportimin e imazhit', 'error');
+            data = JSON.parse(rawText);
+        } catch {
+            throw new Error(
+                `Serveri nuk ktheu JSON të vlefshëm (${response.status}).`
+            );
         }
-    }
-}
 
-/**
- * Eksporton raport të plotë
- */
-function exportReport() {
-    if (!dockingData) {
-        showToast('Nuk ka të dhëna për raport', 'warning');
-        return;
-    }
-    
-    try {
-        const report = generateFullReport(dockingData);
-        
-        const blob = new Blob([report], {
-            type: 'text/plain'
-        });
-        
-        const link = document.createElement('a');
-        link.download = `protein_docking_report_${Date.now()}.txt`;
-        link.href = URL.createObjectURL(blob);
-        link.click();
-        
-        showToast('Raporti u eksportua', 'success');
-    } catch (error) {
-        console.error('Gabim në eksportimin e raportit:', error);
-        showToast('Gabim në eksportimin e raportit', 'error');
-    }
-}
-
-/**
- * Gjeneron raport të plotë
- */
-function generateFullReport(dockingData) {
-    const analysis = dockingData.interaction_analysis;
-    const timestamp = new Date().toISOString();
-    
-    return `
-RAPORTI I ANALIZËS SË BASHKIMIT TË PROTEINAVE
-============================================
-
-Data e krijimit: ${timestamp}
-Software: Protein Interaction Visualizer v1.0
-
-INFORMACIONE TË PËRGJITHSHME
-----------------------------
-Proteina 1: ${dockingData.protein_1_file}
-Proteina 2: ${dockingData.protein_2_file}
-Struktura e kombinuar: ${dockingData.combined_structure_file}
-
-REZULTATET E ANALIZËS
---------------------
-Energjia e bashkimit: ${analysis.binding_energy} kcal/mol
-Forca e ndërveprimit: ${analysis.interaction_strength}
-Sipërfaqja e kontaktit: ${analysis.contact_surface_area} Ų
-
-NDËRVEPRIMET E IDENTIFIKUARA
----------------------------
-Lidhje hidrogeni: ${analysis.potential_interactions.hydrogen_bonds}
-Ndërveprime elektrostatike: ${analysis.potential_interactions.electrostatic_interactions}
-Ndërveprime hidrofobike: ${analysis.potential_interactions.hydrophobic_interactions}
-Forcat van der Waals: ${analysis.potential_interactions.van_der_waals}
-
-STATISTIKAT E STRUKTURËS
-------------------------
-Atomet e proteinës 1: ${analysis.protein1_atoms}
-Atomet e proteinës 2: ${analysis.protein2_atoms}
-Totali i atomeve: ${analysis.total_atoms}
-
-PËRMBLEDHJA E ANALIZËS
----------------------
-${analysis.analysis_summary}
-
-METODOLOGJIA
-------------
-Simulimi i bashkimit u krye duke përdorur algoritme të thjeshtësuara të docking-ut.
-Strukturat u pozicionuan në distancë optimale dhe u analizuan ndërveprimet e mundshme.
-Energjia e bashkimit u llogarit bazuar në madhësinë dhe llojin e ndërveprimit.
-
-KUFIZIME
---------
-- Ky është një simulim i thjeshtësuar, jo një analizë e plotë molekulare
-- Rezultatet duhet të interpretohen si indikative, jo definitive
-- Për analiza të detajuara, përdorni software të specializuar si AutoDock ose HADDOCK
-
-REFERENCAT
-----------
-- UniProt Database: https://www.uniprot.org/
-- AlphaFold Database: https://alphafold.ebi.ac.uk/
-- 3Dmol.js Visualization: https://3dmol.org/
-
-============================================
-Raporti u gjenerua automatikisht nga Protein Interaction Visualizer
-    `;
-}
-
-// ========================================
-// HELP SYSTEM
-// ========================================
-
-/**
- * Tregon modalin e ndihmës
- */
-function showHelp() {
-    const modal = document.getElementById('helpModal');
-    if (modal) {
-        showModal(modal);
-    } else {
-        // Krijon modal të ndihmës nëse nuk ekziston
-        createHelpModal();
-    }
-}
-
-/**
- * Krijon modal të ndihmës dinamikisht
- */
-function createHelpModal() {
-    const helpModal = document.createElement('div');
-    helpModal.id = 'helpModal';
-    helpModal.className = 'modal';
-    helpModal.innerHTML = `
-        <div class="modal-overlay" onclick="closeHelpModal()"></div>
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2 class="modal-title">
-                    <span class="modal-icon">❓</span>
-                    Ndihmë për Përdorimin
-                </h2>
-                <button type="button" class="close-button" onclick="closeHelpModal()">
-                    <span>&times;</span>
-                </button>
-            </div>
-            <div class="modal-body">
-                <div class="help-content">
-                    <div class="help-section">
-                        <h3>🚀 Si të Filloj</h3>
-                        <ol>
-                            <li>Shkruani emrin e proteinës së parë (p.sh. "insulin")</li>
-                            <li>Klikoni "Ngarko Proteinën" për ta vizualizuar</li>
-                            <li>Përsëriteni për proteinën e dytë</li>
-                            <li>Klikoni "Simuloj Bashkimin" për të parë ndërveprimin</li>
-                        </ol>
-                    </div>
-                    
-                    <div class="help-section">
-                        <h3>🔍 Shembuj Proteinash</h3>
-                        <ul>
-                            <li><strong>insulin</strong> - Hormoni i sheqerit</li>
-                            <li><strong>hemoglobin</strong> - Proteina e gjakut</li>
-                            <li><strong>lysozyme</strong> - Enzimë antibakteriale</li>
-                            <li><strong>albumin</strong> - Proteina kryesore e serumit</li>
-                            <li><strong>collagen</strong> - Proteina strukturore</li>
-                        </ul>
-                    </div>
-                    
-                    <div class="help-section">
-                        <h3>🎮 Kontrollet</h3>
-                        <ul>
-                            <li><strong>Klik dhe tërheq</strong> - Rrotullo strukturën</li>
-                            <li><strong>Scroll</strong> - Zoom in/out</li>
-                            <li><strong>Klik i djathtë</strong> - Zhvendos strukturën</li>
-                            <li><strong>Butonët</strong> - Rivendos, screenshot, fullscreen</li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-        </div>
-    `;
-    
-    document.body.appendChild(helpModal);
-    showModal(helpModal);
-}
-
-/**
- * Tregon modalin "Rreth Aplikacionit"
- */
-function showAbout() {
-    showToast('Protein Interaction Visualizer v1.0 - Aplikacion për simulimin e ndërveprimit të proteinave', 'info');
-}
-
-/**
- * Mbyll modalin e ndihmës
- */
-function closeHelpModal() {
-    const modal = document.getElementById('helpModal');
-    closeModalGeneric(modal);
-}
-
-// ========================================
-// TOOLTIP SYSTEM
-// ========================================
-
-let currentTooltip = null;
-
-/**
- * Tregon tooltip
- */
-function showTooltip(event) {
-    const element = event.target;
-    const title = element.getAttribute('title');
-    
-    if (!title) return;
-    
-    // Krijon tooltip element
-    const tooltip = document.createElement('div');
-    tooltip.className = 'tooltip';
-    tooltip.textContent = title;
-    tooltip.style.cssText = `
-        position: absolute;
-        background: rgba(0, 0, 0, 0.8);
-        color: white;
-        padding: 8px 12px;
-        border-radius: 6px;
-        font-size: 14px;
-        z-index: 10000;
-        pointer-events: none;
-        white-space: nowrap;
-    `;
-    
-    document.body.appendChild(tooltip);
-    
-    // Pozicionon tooltip
-    const updatePosition = (e) => {
-        tooltip.style.left = (e.clientX + 10) + 'px';
-        tooltip.style.top = (e.clientY - 30) + 'px';
-    };
-    
-    updatePosition(event);
-    element.addEventListener('mousemove', updatePosition);
-    
-    currentTooltip = { element: tooltip, updatePosition };
-    
-    // Hiq title attribute për të shmangur tooltip default
-    element.setAttribute('data-original-title', title);
-    element.removeAttribute('title');
-}
-
-/**
- * Fshin tooltip
- */
-function hideTooltip(event) {
-    const element = event.target;
-    
-    if (currentTooltip) {
-        currentTooltip.element.remove();
-        element.removeEventListener('mousemove', currentTooltip.updatePosition);
-        currentTooltip = null;
-    }
-    
-    // Rikthe title attribute
-    const originalTitle = element.getAttribute('data-original-title');
-    if (originalTitle) {
-        element.setAttribute('title', originalTitle);
-        element.removeAttribute('data-original-title');
-    }
-}
-
-// ========================================
-// ERROR HANDLING
-// ========================================
-
-/**
- * Trajton gabimet globale
- */
-window.addEventListener('error', function(event) {
-    console.error('❌ Gabim global:', event.error);
-    showToast('Ka ndodhur një gabim i papritur', 'error');
-});
-
-/**
- * Trajton promise rejections
- */
-window.addEventListener('unhandledrejection', function(event) {
-    console.error('❌ Promise rejection:', event.reason);
-    showToast('Ka ndodhur një gabim në procesim', 'error');
-    event.preventDefault();
-});
-
-// ========================================
-// UTILITY FUNCTIONS
-// ========================================
-
-/**
- * Debounce function për performance
- */
-function debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-        const later = () => {
-            clearTimeout(timeout);
-            func.apply(this, args);
-        };
-        clearTimeout(timeout);
-        timeout = setTimeout(later, wait);
-    };
-}
-
-/**
- * Throttle function për events
- */
-function throttle(func, limit) {
-    let inThrottle;
-    return function() {
-        const args = arguments;
-        const context = this;
-        if (!inThrottle) {
-            func.apply(context, args);
-            inThrottle = true;
-            setTimeout(() => inThrottle = false, limit);
+        if (!response.ok) {
+            throw new Error(
+                data.error ||
+                data.message ||
+                `Gabim HTTP ${response.status}`
+            );
         }
-    };
+
+        return data;
+
+    } finally {
+        clearTimeout(timeoutID);
+    }
 }
 
-/**
- * Kopjon tekst në clipboard
- */
-async function copyToClipboard(text) {
+async function checkBackendConnection() {
+
+    const status = $("connectionStatus");
+    const text = $("connectionText");
+
+    const controller = new AbortController();
+
+    const timeoutID = setTimeout(
+        () => controller.abort(),
+        CONFIG.connectionTimeout
+    );
+
     try {
-        await navigator.clipboard.writeText(text);
-        showToast('U kopjua në clipboard', 'success');
+
+        const response = await fetch(
+            `${API_BASE_URL}/`,
+            {
+                method: "GET",
+                cache: "no-store",
+                signal: controller.signal
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("Server unavailable");
+        }
+
+        status.classList.remove("offline");
+        status.classList.add("online");
+
+        text.textContent = "Serveri aktiv";
+
     } catch (error) {
-        console.error('Gabim në kopjim:', error);
-        showToast('Gabim në kopjim', 'error');
+
+        status.classList.remove("online");
+        status.classList.add("offline");
+
+        text.textContent = "Lidhja e pakonfirmuar";
+
+        console.warn("Backend connection:", error.message);
+
+    } finally {
+        clearTimeout(timeoutID);
     }
 }
 
-/**
- * Formatimi i numrave
- */
-function formatNumber(num, decimals = 2) {
-    if (typeof num !== 'number') return 'N/A';
-    return num.toFixed(decimals);
-}
+/* =========================================
+   REQUEST MANAGEMENT
+========================================= */
 
-/**
- * Formatimi i kohës
- */
-function formatTime(date) {
-    return new Intl.DateTimeFormat('sq-AL', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-    }).format(date);
-}
+function beginRequest(message) {
 
-/**
- * Kontrollon nëse është mobile device
- */
-function isMobile() {
-    return window.innerWidth <= 768;
-}
+    if (state.busy) {
+        showToast(
+            "Një kërkesë është tashmë në proces.",
+            "warning"
+        );
 
-/**
- * Kontrollon nëse ka support për WebGL
- */
-function hasWebGLSupport() {
-    try {
-        const canvas = document.createElement('canvas');
-        return !!(window.WebGLRenderingContext && 
-                 canvas.getContext('webgl'));
-    } catch (e) {
-        return false;
-    }
-}
-
-// ========================================
-// PERFORMANCE MONITORING
-// ========================================
-
-/**
- * Monitoron performancën e aplikacionit
- */
-function monitorPerformance() {
-    // Memory usage
-    if (performance.memory) {
-        const memory = performance.memory;
-        console.log('Memory Usage:', {
-            used: Math.round(memory.usedJSHeapSize / 1048576) + ' MB',
-            total: Math.round(memory.totalJSHeapSize / 1048576) + ' MB',
-            limit: Math.round(memory.jsHeapSizeLimit / 1048576) + ' MB'
-        });
-    }
-    
-    // Navigation timing
-    if (performance.navigation) {
-        console.log('Page Load Time:', performance.now() + ' ms');
-    }
-}
-
-// ========================================
-// LOCAL STORAGE MANAGEMENT
-// ========================================
-
-/**
- * Ruaj të dhëna në localStorage
- */
-function saveToLocalStorage(key, data) {
-    try {
-        localStorage.setItem(key, JSON.stringify(data));
-    } catch (error) {
-        console.error('Gabim në ruajtjen në localStorage:', error);
-    }
-}
-
-/**
- * Ngarko të dhëna nga localStorage
- */
-function loadFromLocalStorage(key) {
-    try {
-        const data = localStorage.getItem(key);
-        return data ? JSON.parse(data) : null;
-    } catch (error) {
-        console.error('Gabim në ngarkimin nga localStorage:', error);
         return null;
     }
+
+    state.busy = true;
+
+    state.controller = new AbortController();
+
+    $("loadingText").textContent = message;
+    $("loadingDiv").hidden = false;
+
+    document.querySelectorAll(
+        ".load-button, .suggestions button"
+    ).forEach(button => {
+        button.disabled = true;
+    });
+
+    $("protein1").disabled = true;
+    $("protein2").disabled = true;
+
+    updateDockingButton();
+
+    return state.controller;
 }
 
-/**
- * Pastro localStorage
- */
-function clearLocalStorage() {
+function endRequest() {
+
+    state.busy = false;
+    state.controller = null;
+
+    $("loadingDiv").hidden = true;
+
+    document.querySelectorAll(
+        ".load-button, .suggestions button"
+    ).forEach(button => {
+        button.disabled = false;
+    });
+
+    $("protein1").disabled = false;
+    $("protein2").disabled = false;
+
+    updateDockingButton();
+}
+
+function cancelRequest() {
+
+    if (state.controller) {
+        state.controller.abort();
+
+        showToast(
+            "Kërkesa u anulua në shfletues.",
+            "info"
+        );
+    }
+}
+
+/* =========================================
+   CACHE MANAGEMENT
+========================================= */
+
+function getCache(key) {
+
+    if (!cache.has(key)) {
+        return null;
+    }
+
+    const entry = cache.get(key);
+
+    cache.delete(key);
+    cache.set(key, entry);
+
+    return entry.data;
+}
+
+function setCache(key, data) {
+
+    const size =
+        (data.pdb_text?.length || 0) * 2;
+
+    if (size > CONFIG.maxCacheBytes) {
+        return;
+    }
+
+    if (cache.has(key)) {
+        cacheBytes -= cache.get(key).size;
+        cache.delete(key);
+    }
+
+    while (
+        cache.size >= CONFIG.cacheLimit ||
+        cacheBytes + size > CONFIG.maxCacheBytes
+    ) {
+
+        const firstKey = cache.keys().next().value;
+
+        if (firstKey === undefined) {
+            break;
+        }
+
+        cacheBytes -= cache.get(firstKey).size;
+
+        cache.delete(firstKey);
+    }
+
+    cache.set(key, { data, size });
+
+    cacheBytes += size;
+}
+
+function removeCache(key) {
+
+    if (cache.has(key)) {
+        cacheBytes -= cache.get(key).size;
+        cache.delete(key);
+    }
+}
+
+/* =========================================
+   PROTEIN INPUT
+========================================= */
+
+function selectProtein(number, name) {
+
+    if (state.busy) {
+        return;
+    }
+
+    const input = $(`protein${number}`);
+
+    input.value = name;
+
+    handleProteinInput(number);
+
+    input.focus();
+}
+
+function handleProteinInput(number) {
+
+    const currentName = $(`protein${number}`)
+        .value.trim().toLowerCase();
+
+    const existing = state.proteins[number];
+
+    if (
+        existing &&
+        currentName !== existing.searchName
+    ) {
+
+        state.proteins[number] = null;
+        state.proteinFiles[number] = null;
+
+        updateProteinCard(number, null);
+        invalidateDocking();
+
+        if (
+            state.mainMode === "combined" ||
+            state.mainProtein === number
+        ) {
+            displayRemainingProtein();
+        }
+    }
+
+    updateDockingButton();
+}
+
+/* =========================================
+   LOAD PROTEIN
+========================================= */
+
+async function loadProtein(number) {
+
+    if (state.busy) {
+        return;
+    }
+
+    const name = $(`protein${number}`).value.trim();
+
+    if (!name) {
+
+        showToast(
+            "Shkruaj emrin e proteinës.",
+            "warning"
+        );
+
+        $(`protein${number}`).focus();
+
+        return;
+    }
+
+    const controller = beginRequest(
+        `Duke kërkuar proteinën "${name}"...`
+    );
+
+    if (!controller) {
+        return;
+    }
+
+    const cacheKey = name.toLowerCase();
+
+    setProteinStatus(
+        number,
+        "Duke ngarkuar",
+        "loading"
+    );
+
     try {
-        localStorage.clear();
-        showToast('Cache u pastrua', 'info');
+
+        let data = getCache(cacheKey);
+
+        if (!data) {
+
+            data = await requestJSON(
+                "/protein",
+                {
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+
+                    body: JSON.stringify({
+                        protein: name
+                    })
+                },
+                controller
+            );
+
+            validateProteinData(data);
+
+            setCache(cacheKey, data);
+        }
+
+        validateProteinData(data);
+
+        state.proteins[number] = {
+            ...data,
+            searchName: cacheKey
+        };
+
+        state.proteinFiles[number] = data.file_path;
+
+        invalidateDocking();
+
+        updateProteinCard(number, data);
+
+        showStatus(
+            `Proteina ${number === 1 ? "A" : "B"} u ngarkua: ${
+                data.info.name || name
+            }`,
+            "success"
+        );
+
+        await displaySingleProtein(number);
+
+        showToast(
+            "Proteina u ngarkua me sukses.",
+            "success"
+        );
+
     } catch (error) {
-        console.error('Gabim në pastrimin e localStorage:', error);
-    }
-}
 
-// ========================================
-// ANALYTICS (Optional)
-// ========================================
+        console.error("Protein loading:", error);
 
-/**
- * Track user events për analytics
- */
-function trackEvent(category, action, label = '') {
-    // Implemento Google Analytics ose analytics të tjera
-    console.log('Analytics Event:', { category, action, label });
-    
-    // Shembull për Google Analytics:
-    // if (typeof gtag !== 'undefined') {
-    //     gtag('event', action, {
-    //         event_category: category,
-    //         event_label: label
-    //     });
-    // }
-}
+        const existing = state.proteins[number];
 
-// ========================================
-// INITIALIZATION CHECKS
-// ========================================
-
-/**
- * Kontrollon nëse të gjitha dependencat janë ngarkuar
- */
-function checkDependencies() {
-    const checks = [
-        { name: '3Dmol.js', check: () => typeof window.$3Dmol !== 'undefined' },
-        { name: 'Fetch API', check: () => typeof fetch !== 'undefined' },
-        { name: 'WebGL', check: hasWebGLSupport }
-    ];
-    
-    checks.forEach(({ name, check }) => {
-        if (check()) {
-            console.log(`✅ ${name} është i disponueshëm`);
+        if (existing) {
+            updateProteinCard(number, existing);
         } else {
-            console.error(`❌ ${name} nuk është i disponueshëm`);
-            showToast(`${name} nuk është i mbështetur nga browseri juaj`, 'error');
+
+            setProteinStatus(
+                number,
+                "Nuk u ngarkua",
+                "error"
+            );
         }
-    });
-}
 
-// ========================================
-// SERVICE WORKER (Optional)
-// ========================================
+        if (error.name === "AbortError") {
 
-/**
- * Regjistron service worker për offline support
- */
-function registerServiceWorker() {
-    if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js')
-            .then(registration => {
-                console.log('✅ Service Worker u regjistrua:', registration);
-            })
-            .catch(error => {
-                console.log('❌ Service Worker dështoi:', error);
-            });
+            showStatus(
+                "Kërkesa u anulua ose tejkaloi kohën e pritjes.",
+                "warning"
+            );
+
+        } else {
+
+            showStatus(error.message, "error");
+
+            showToast(error.message, "error");
+        }
+
+    } finally {
+        endRequest();
     }
 }
 
-// ========================================
-// ADVANCED FEATURES
-// ========================================
+function validateProteinData(data) {
 
-/**
- * Automatike cache cleanup
- */
-function cleanupCache() {
-    if (cache.size > 10) { // Mbaj maksimum 10 proteina në cache
-        const oldestKey = cache.keys().next().value;
-        cache.delete(oldestKey);
+    if (!data || typeof data !== "object") {
+        throw new Error("Përgjigjja e proteinës është e pavlefshme.");
+    }
+
+    if (
+        typeof data.pdb_text !== "string" ||
+        !data.pdb_text.trim()
+    ) {
+        throw new Error("Struktura PDB mungon.");
+    }
+
+    if (!data.file_path) {
+        throw new Error("Identifikuesi i skedarit mungon.");
+    }
+
+    if (!data.info || typeof data.info !== "object") {
+        data.info = {};
     }
 }
 
-/**
- * Eksporton gjendjen e aplikacionit
- */
-function exportAppState() {
-    const state = {
-        proteinFiles,
-        proteinData,
-        appState,
-        timestamp: new Date().toISOString()
-    };
-    
-    const blob = new Blob([JSON.stringify(state, null, 2)], {
-        type: 'application/json'
-    });
-    
-    const link = document.createElement('a');
-    link.download = `app_state_${Date.now()}.json`;
-    link.href = URL.createObjectURL(blob);
-    link.click();
-    
-    showToast('Gjendja e aplikacionit u eksportua', 'success');
+/* =========================================
+   PROTEIN CARD
+========================================= */
+
+function setProteinStatus(number, text, className = "") {
+
+    const element = $(`proteinStatus${number}`);
+
+    element.textContent = text;
+
+    element.className =
+        `protein-status ${className}`;
 }
 
-/**
- * Importon gjendjen e aplikacionit
- */
-function importAppState(file) {
-    const reader = new FileReader();
-    reader.onload = function(e) {
-        try {
-            const state = JSON.parse(e.target.result);
-            
-            // Rikthe gjendjen
-            proteinFiles = state.proteinFiles || {};
-            proteinData = state.proteinData || {};
-            Object.assign(appState, state.appState || {});
-            
-            // Përditëso UI
-            updateDockingButton();
-            showToast('Gjendja e aplikacionit u importua', 'success');
-            
-        } catch (error) {
-            console.error('Gabim në importimin e gjendjes:', error);
-            showToast('Gabim në importimin e gjendjes', 'error');
-        }
-    };
-    reader.readAsText(file);
-}
+function updateProteinCard(number, data) {
 
-// ========================================
-// KEYBOARD SHORTCUTS ADVANCED
-// ========================================
+    const summary = $(`proteinSummary${number}`);
+    const button = $(`detailsButton${number}`);
 
-/**
- * Regjistron shortcuts të avancuara
- */
-function setupAdvancedShortcuts() {
-    // Ctrl+S për save state
-    document.addEventListener('keydown', function(event) {
-        if (event.ctrlKey && event.key === 's') {
-            event.preventDefault();
-            exportAppState();
-        }
-        
-        // Ctrl+H për help
-        if (event.ctrlKey && event.key === 'h') {
-            event.preventDefault();
-            showHelp();
-        }
-        
-        // Ctrl+D për docking (nëse mundur)
-        if (event.ctrlKey && event.key === 'd') {
-            event.preventDefault();
-            if (appState.proteinsLoaded >= 2) {
-                combineProteins();
-            }
-        }
-    });
-}
+    summary.replaceChildren();
 
-// ========================================
-// FINAL SETUP
-// ========================================
+    if (!data) {
 
-/**
- * Setup i plotë i aplikacionit
- */
-function finalSetup() {
-    // Regjistro shortcuts të avancuara
-    setupAdvancedShortcuts();
-    
-    // Pastro cache-in periodikisht
-    setInterval(cleanupCache, 300000); // Çdo 5 minuta
-    
-    // Monitorim performancë (vetëm në development)
-    if (window.location.hostname === 'localhost') {
-        setTimeout(monitorPerformance, 3000);
+        summary.textContent =
+            "Asnjë proteinë e përzgjedhur.";
+
+        setProteinStatus(number, "Në pritje");
+
+        button.hidden = true;
+
+        return;
     }
-    
-    // Track page load
-    trackEvent('page', 'load', 'protein_visualizer');
-    
-    // Setup error handlers
-    setupErrorHandlers();
-    
-    console.log('🎉 Setup i plotë u përfundua!');
+
+    setProteinStatus(
+        number,
+        "E ngarkuar",
+        "loaded"
+    );
+
+    const info = data.info || {};
+
+    const name = createElement(
+        "strong",
+        "",
+        displayValue(info.name)
+    );
+
+    const description = createElement(
+        "span",
+        "",
+        `UniProt: ${displayValue(info.uniprot_id)} · ${
+            displayValue(info.length)
+        } aminoacide`
+    );
+
+    summary.append(name, description);
+
+    button.hidden = false;
 }
 
-/**
- * Setup për error handlers
- */
-function setupErrorHandlers() {
-    // Network errors
-    window.addEventListener('offline', () => {
-        showToast('Lidhja me internetin u ndërpre', 'warning');
+function updateDockingButton() {
+
+    const loadedCount = [1, 2].filter(
+        number => Boolean(state.proteins[number])
+    ).length;
+
+    $("loadedCount").textContent = loadedCount;
+
+    const ready = Boolean(
+        state.proteinFiles[1] &&
+        state.proteinFiles[2]
+    );
+
+    $("dockButton").disabled =
+        !ready || state.busy;
+
+    $("dockDescription").textContent = ready
+        ? "Të dy proteinat janë gati për simulim."
+        : "Ngarko të dy proteinat për të vazhduar.";
+}
+
+/* =========================================
+   MAIN VIEWER
+========================================= */
+
+function waitForFrame() {
+
+    return new Promise(resolve => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(resolve);
+        });
     });
-    
-    window.addEventListener('online', () => {
-        showToast('Lidhja me internetin u rivendos', 'success');
-    });
-    
-    // Fullscreen events
-    document.addEventListener('fullscreenchange', () => {
+}
+
+function getMainViewer() {
+
+    if (!state.mainViewer) {
+        initializeMainViewer();
+    }
+
+    if (!state.mainViewer) {
+        throw new Error("Viewer 3D nuk është i disponueshëm.");
+    }
+
+    return state.mainViewer;
+}
+
+function prepareViewer(viewer) {
+
+    if (typeof viewer.stopAnimate === "function") {
+        viewer.stopAnimate();
+    }
+
+    viewer.clear();
+
+    viewer.setBackgroundColor(CONFIG.background);
+}
+
+function getMolecularStyle(representation, color) {
+
+    switch (representation) {
+
+        case "stick":
+            return {
+                stick: {
+                    color,
+                    radius: 0.14
+                }
+            };
+
+        case "sphere":
+            return {
+                sphere: {
+                    color,
+                    scale: 0.25
+                }
+            };
+
+        case "line":
+            return {
+                line: { color }
+            };
+
+        default:
+            return {
+                cartoon: { color }
+            };
+    }
+}
+
+function applySingleStyle(viewer, number, representation) {
+
+    const color =
+        CONFIG.colors[`protein${number}`];
+
+    const atoms = viewer.selectedAtoms({});
+
+    const hasAlphaCarbon = atoms.some(
+        atom => atom.atom === "CA"
+    );
+
+    const selectedRepresentation =
+        representation === "cartoon" && !hasAlphaCarbon
+            ? "stick"
+            : representation;
+
+    viewer.setStyle(
+        {},
+        getMolecularStyle(
+            selectedRepresentation,
+            color
+        )
+    );
+}
+
+function applyCombinedStyle(viewer, representation) {
+
+    const atoms = viewer.selectedAtoms({});
+
+    const hasAlphaCarbon = atoms.some(
+        atom => atom.atom === "CA"
+    );
+
+    const selectedRepresentation =
+        representation === "cartoon" && !hasAlphaCarbon
+            ? "stick"
+            : representation;
+
+    viewer.setStyle(
+        {},
+        getMolecularStyle(
+            selectedRepresentation,
+            "#94a3b8"
+        )
+    );
+
+    viewer.setStyle(
+        { chain: "A" },
+        getMolecularStyle(
+            selectedRepresentation,
+            CONFIG.colors.protein1
+        )
+    );
+
+    viewer.setStyle(
+        { chain: "B" },
+        getMolecularStyle(
+            selectedRepresentation,
+            CONFIG.colors.protein2
+        )
+    );
+}
+
+async function displaySingleProtein(number) {
+
+    const data = state.proteins[number];
+
+    if (!data) {
+        return;
+    }
+
+    await waitForFrame();
+
+    const viewer = getMainViewer();
+
+    prepareViewer(viewer);
+
+    viewer.addModel(data.pdb_text, "pdb");
+
+    applySingleStyle(
+        viewer,
+        number,
+        $("representation").value
+    );
+
+    viewer.zoomTo();
+    viewer.render();
+
+    state.mainInitialView = viewer.getView();
+
+    state.mainMode = "single";
+    state.mainProtein = number;
+
+    $("viewerEmpty").hidden = true;
+}
+
+async function displayCombinedStructure(data) {
+
+    if (!data?.combined_pdb_content) {
+        throw new Error("Struktura e kombinuar mungon.");
+    }
+
+    await waitForFrame();
+
+    const viewer = getMainViewer();
+
+    prepareViewer(viewer);
+
+    viewer.addModel(
+        data.combined_pdb_content,
+        "pdb"
+    );
+
+    applyCombinedStyle(
+        viewer,
+        $("representation").value
+    );
+
+    viewer.zoomTo();
+    viewer.render();
+
+    state.mainInitialView = viewer.getView();
+
+    state.mainMode = "combined";
+    state.mainProtein = null;
+
+    $("viewerEmpty").hidden = true;
+}
+
+function displayRemainingProtein() {
+
+    const remaining = [1, 2].find(
+        number => state.proteins[number]
+    );
+
+    if (remaining) {
+
+        displaySingleProtein(remaining).catch(
+            error => showStatus(error.message, "error")
+        );
+
+    } else {
+
+        if (state.mainViewer) {
+            state.mainViewer.clear();
+            state.mainViewer.render();
+        }
+
+        state.mainMode = null;
+        state.mainProtein = null;
+        state.mainInitialView = null;
+
+        $("viewerEmpty").hidden = false;
+    }
+}
+
+/* =========================================
+   VIEWER CONTROLS
+========================================= */
+
+function changeRepresentation() {
+
+    if (!state.mainViewer || !state.mainMode) {
+        return;
+    }
+
+    const viewer = state.mainViewer;
+
+    const representation =
+        $("representation").value;
+
+    try {
+
+        if (state.mainMode === "combined") {
+
+            applyCombinedStyle(
+                viewer,
+                representation
+            );
+
+        } else {
+
+            applySingleStyle(
+                viewer,
+                state.mainProtein,
+                representation
+            );
+        }
+
+        viewer.render();
+
+    } catch (error) {
+        showToast(error.message, "error");
+    }
+}
+
+function resetViewer() {
+
+    const viewer = state.mainViewer;
+
+    if (!viewer || !state.mainMode) {
+        return;
+    }
+
+    if (state.mainInitialView) {
+
+        viewer.setView(state.mainInitialView);
+
+    } else {
+        viewer.zoomTo();
+    }
+
+    viewer.render();
+}
+
+async function toggleFullscreen() {
+
+    const section = $("viewerSection");
+
+    try {
+
         if (document.fullscreenElement) {
-            showToast('Fullscreen u aktivizua', 'info');
+
+            await document.exitFullscreen();
+
+        } else if (section.requestFullscreen) {
+
+            await section.requestFullscreen();
+
         } else {
-            showToast('Fullscreen u mbyll', 'info');
+
+            showToast(
+                "Fullscreen nuk mbështetet nga ky shfletues.",
+                "warning"
+            );
         }
+
+    } catch (error) {
+
+        showToast(
+            "Ekrani i plotë nuk u aktivizua.",
+            "warning"
+        );
+    }
+}
+
+function takeScreenshot() {
+
+    if (!state.mainViewer || !state.mainMode) {
+
+        showToast(
+            "Ngarko një strukturë përpara eksportimit.",
+            "warning"
+        );
+
+        return;
+    }
+
+    try {
+
+        downloadURL(
+            state.mainViewer.pngURI(),
+            `protein_structure_${Date.now()}.png`
+        );
+
+        showToast("Imazhi u eksportua.", "success");
+
+    } catch (error) {
+        showToast("Gabim gjatë eksportimit.", "error");
+    }
+}
+
+/* =========================================
+   MOLECULAR DOCKING
+========================================= */
+
+function invalidateDocking() {
+
+    state.dockingData = null;
+    state.contactsVisible = false;
+
+    $("analysisSection").hidden = true;
+
+    if (state.currentModal === "dockingModal") {
+        closeModal("dockingModal");
+    }
+}
+
+async function combineProteins() {
+
+    if (state.busy) {
+        return;
+    }
+
+    if (
+        !state.proteinFiles[1] ||
+        !state.proteinFiles[2]
+    ) {
+
+        showToast(
+            "Ngarko të dy proteinat fillimisht.",
+            "warning"
+        );
+
+        return;
+    }
+
+    const controller = beginRequest(
+        "Duke simuluar ndërveprimin molekular..."
+    );
+
+    if (!controller) {
+        return;
+    }
+
+    try {
+
+        const data = await requestJSON(
+            "/dock",
+            {
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+                    file1: state.proteinFiles[1],
+                    file2: state.proteinFiles[2]
+                })
+            },
+            controller
+        );
+
+        if (
+            typeof data.combined_pdb_content !== "string" ||
+            !data.combined_pdb_content.trim()
+        ) {
+
+            throw new Error(
+                "Serveri nuk ktheu strukturën e kombinuar."
+            );
+        }
+
+        await displayCombinedStructure(data);
+
+        state.dockingData = data;
+
+        renderAnalysisResults(
+            data.interaction_analysis || {}
+        );
+
+        showStatus(
+            "Simulimi u përfundua me sukses.",
+            "success"
+        );
+
+        showToast(
+            "Rezultatet janë gati.",
+            "success"
+        );
+
+    } catch (error) {
+
+        console.error("Docking:", error);
+
+        if (error.name === "AbortError") {
+
+            showStatus(
+                "Simulimi u anulua ose tejkaloi kohën e pritjes.",
+                "warning"
+            );
+
+        } else {
+
+            showStatus(
+                `Gabim në simulim: ${error.message}`,
+                "error"
+            );
+        }
+
+    } finally {
+        endRequest();
+    }
+}
+
+/* =========================================
+   ANALYSIS RESULTS
+========================================= */
+
+function renderAnalysisResults(analysis) {
+
+    const container = $("analysisResults");
+
+    container.replaceChildren();
+
+    const interactions =
+        analysis.potential_interactions || {};
+
+    const results = [
+        {
+            label: "Energjia e lidhjes",
+            value: analysis.binding_energy,
+            unit: "kcal/mol"
+        },
+        {
+            label: "Forca e ndërveprimit",
+            value: analysis.interaction_strength,
+            unit: "Vlerësim nga serveri"
+        },
+        {
+            label: "Sipërfaqja e kontaktit",
+            value: analysis.contact_surface_area,
+            unit: "Njësia sipas backend-it"
+        },
+        {
+            label: "Lidhje hidrogjeni",
+            value: interactions.hydrogen_bonds,
+            unit: "Ndërveprime potenciale"
+        }
+    ];
+
+    results.forEach(result => {
+
+        const card = createElement(
+            "article",
+            "result-card"
+        );
+
+        const label = createElement(
+            "div",
+            "result-label",
+            result.label
+        );
+
+        const value = createElement(
+            "div",
+            "result-value",
+            displayValue(result.value)
+        );
+
+        const unit = createElement(
+            "div",
+            "result-unit",
+            result.unit
+        );
+
+        card.append(label, value, unit);
+
+        container.appendChild(card);
+    });
+
+    $("analysisSection").hidden = false;
+}
+
+/* =========================================
+   MODAL MANAGEMENT
+========================================= */
+
+function openModal(id) {
+
+    if (state.currentModal) {
+        closeModal(state.currentModal);
+    }
+
+    const modal = $(id);
+
+    if (!modal) {
+        return;
+    }
+
+    state.previousFocus = document.activeElement;
+
+    state.currentModal = id;
+
+    modal.hidden = false;
+
+    document.body.style.overflow = "hidden";
+
+    const closeButton =
+        modal.querySelector(".close-button");
+
+    closeButton?.focus();
+}
+
+function closeModal(id) {
+
+    const modal = $(id);
+
+    if (!modal) {
+        return;
+    }
+
+    modal.hidden = true;
+
+    if (
+        id === "proteinModal" &&
+        state.modalViewer
+    ) {
+        state.modalViewer.clear();
+        state.modalViewer.render();
+    }
+
+    if (
+        id === "dockingModal" &&
+        state.dockingViewer
+    ) {
+        state.dockingViewer.clear();
+        state.dockingViewer.render();
+
+        state.contactsVisible = false;
+    }
+
+    if (state.currentModal === id) {
+
+        state.currentModal = null;
+
+        document.body.style.overflow = "";
+
+        state.previousFocus?.focus();
+    }
+}
+
+function trapModalFocus(event) {
+
+    const modal = $(state.currentModal);
+
+    const elements = [
+        ...modal.querySelectorAll(
+            'button:not(:disabled), a[href], input, select, [tabindex="0"]'
+        )
+    ].filter(element => element.offsetParent !== null);
+
+    if (!elements.length) {
+        return;
+    }
+
+    const first = elements[0];
+
+    const last = elements[elements.length - 1];
+
+    if (
+        event.shiftKey &&
+        document.activeElement === first
+    ) {
+
+        event.preventDefault();
+
+        last.focus();
+
+    } else if (
+        !event.shiftKey &&
+        document.activeElement === last
+    ) {
+
+        event.preventDefault();
+
+        first.focus();
+    }
+}
+
+/* =========================================
+   PROTEIN INFORMATION
+========================================= */
+
+async function openProteinDetails(number) {
+
+    const data = state.proteins[number];
+
+    if (!data) {
+        return;
+    }
+
+    $("proteinModalTitle").textContent =
+        data.info.name || "Informacioni i proteinës";
+
+    renderInfo(
+        $("modalInfo"),
+        [
+            ["Emri", data.info.name],
+            ["Organizmi", data.info.organism],
+            ["UniProt ID", data.info.uniprot_id],
+            ["Gjatësia", data.info.length],
+            ["Funksioni", data.info.function]
+        ]
+    );
+
+    renderInfo(
+        $("modalStructureInfo"),
+        [
+            ["Numri i atomeve", data.info.atom_count],
+            ["Cilësia", data.info.structure_quality],
+            ["Rezolucioni", data.info.resolution],
+            ["Chain-et", data.info.chain_count],
+            ["Aminoacidet", data.info.amino_acids]
+        ]
+    );
+
+    openModal("proteinModal");
+
+    await waitForFrame();
+
+    if (state.currentModal !== "proteinModal") {
+        return;
+    }
+
+    try {
+
+        if (!window.$3Dmol) {
+            throw new Error("Biblioteka 3D mungon.");
+        }
+
+        if (!state.modalViewer) {
+
+            state.modalViewer = $3Dmol.createViewer(
+                $("modalViewer"),
+                {
+                    backgroundColor: CONFIG.background
+                }
+            );
+        }
+
+        const viewer = state.modalViewer;
+
+        prepareViewer(viewer);
+
+        viewer.resize();
+
+        viewer.addModel(data.pdb_text, "pdb");
+
+        applySingleStyle(
+            viewer,
+            number,
+            "cartoon"
+        );
+
+        viewer.zoomTo();
+        viewer.render();
+
+    } catch (error) {
+
+        showToast(
+            "Struktura në modal nuk u vizualizua.",
+            "error"
+        );
+
+        console.error(error);
+    }
+}
+
+function renderInfo(container, entries) {
+
+    container.replaceChildren();
+
+    entries.forEach(([label, value]) => {
+
+        const item = createElement(
+            "div",
+            "info-item"
+        );
+
+        item.append(
+            createElement(
+                "div",
+                "info-label",
+                label
+            ),
+
+            createElement(
+                "div",
+                "info-value",
+                displayValue(value)
+            )
+        );
+
+        container.appendChild(item);
     });
 }
 
-// ========================================
-// AUTO-INITIALIZATION
-// ========================================
+function rotateModalViewer() {
 
-// Kryen setup-in final pas 1 sekonde
-setTimeout(finalSetup, 1000);
+    if (!state.modalViewer) {
+        return;
+    }
 
-// ========================================
-// EXPORT FOR TESTING (Development only)
-// ========================================
+    state.modalViewer.rotate(45, "y");
 
-// Eksporto funksione për testing në development
-if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-    window.ProteinVisualizer = {
-        // Core functions
-        loadProtein,
-        combineProteins,
-        resetViewer,
-        showToast,
-        
-        // Data
-        cache,
-        appState,
-        proteinFiles,
-        proteinData,
-        
-        // Utilities
-        exportAppState,
-        importAppState,
-        monitorPerformance,
-        checkDependencies,
-        
-        // Modal functions
-        showProteinModal,
-        showDockingAnalysis,
-        closeAllModals
-    };
-    
-    console.log('🔧 Development mode: ProteinVisualizer object është i disponueshëm në window');
+    state.modalViewer.render();
 }
+
+/* =========================================
+   DOCKING MODAL
+========================================= */
+
+async function showDockingAnalysis() {
+
+    if (!state.dockingData) {
+
+        showToast(
+            "Nuk ka rezultate për t'u shfaqur.",
+            "warning"
+        );
+
+        return;
+    }
+
+    const data = state.dockingData;
+
+    const analysis =
+        data.interaction_analysis || {};
+
+    renderDockingDetails(analysis);
+
+    openModal("dockingModal");
+
+    await waitForFrame();
+
+    if (state.currentModal !== "dockingModal") {
+        return;
+    }
+
+    try {
+
+        if (!state.dockingViewer) {
+
+            state.dockingViewer = $3Dmol.createViewer(
+                $("dockingViewer"),
+                {
+                    backgroundColor: CONFIG.background
+                }
+            );
+        }
+
+        const viewer = state.dockingViewer;
+
+        prepareViewer(viewer);
+
+        viewer.resize();
+
+        viewer.addModel(
+            data.combined_pdb_content,
+            "pdb"
+        );
+
+        state.dockingRepresentation = "cartoon";
+
+        applyCombinedStyle(
+            viewer,
+            state.dockingRepresentation
+        );
+
+        viewer.zoomTo();
+        viewer.render();
+
+    } catch (error) {
+
+        showToast(
+            "Gabim në vizualizimin e analizës.",
+            "error"
+        );
+
+        console.error(error);
+    }
+}
+
+function renderDockingDetails(analysis) {
+
+    const container = $("dockingAnalysis");
+
+    container.replaceChildren();
+
+    const energy = createElement(
+        "div",
+        "energy-display"
+    );
+
+    energy.append(
+        createElement(
+            "div",
+            "energy-value",
+            displayValue(analysis.binding_energy)
+        ),
+
+        createElement(
+            "div",
+            "energy-unit",
+            "kcal/mol"
+        )
+    );
+
+    container.appendChild(energy);
+
+    const details = createElement("div");
+
+    renderInfo(
+        details,
+        [
+            [
+                "Forca e ndërveprimit",
+                analysis.interaction_strength
+            ],
+            [
+                "Sipërfaqja e kontaktit",
+                analysis.contact_surface_area
+            ]
+        ]
+    );
+
+    container.appendChild(details);
+
+    const interactions =
+        analysis.potential_interactions || {};
+
+    const interactionList = [
+        [
+            "Lidhje hidrogjeni",
+            interactions.hydrogen_bonds
+        ],
+        [
+            "Elektrostatike",
+            interactions.electrostatic_interactions
+        ],
+        [
+            "Hidrofobike",
+            interactions.hydrophobic_interactions
+        ],
+        [
+            "Van der Waals",
+            interactions.van_der_waals
+        ]
+    ];
+
+    const grid = createElement(
+        "div",
+        "interactions-grid"
+    );
+
+    interactionList.forEach(([label, value]) => {
+
+        const item = createElement(
+            "div",
+            "interaction-item"
+        );
+
+        item.append(
+            createElement(
+                "span",
+                "interaction-count",
+                displayValue(value)
+            ),
+
+            createElement(
+                "span",
+                "interaction-label",
+                label
+            )
+        );
+
+        grid.appendChild(item);
+    });
+
+    container.appendChild(grid);
+}
+
+function toggleDockingView() {
+
+    const viewer = state.dockingViewer;
+
+    if (!viewer) {
+        return;
+    }
+
+    state.dockingRepresentation =
+        state.dockingRepresentation === "cartoon"
+            ? "stick"
+            : "cartoon";
+
+    state.contactsVisible = false;
+
+    applyCombinedStyle(
+        viewer,
+        state.dockingRepresentation
+    );
+
+    viewer.render();
+}
+
+/* =========================================
+   CONTACT VISUALIZATION
+
+   Highlights atoms from different chains
+   within a distance of 4 Å.
+
+   This is a geometric contact preview,
+   not proof of chemical bonding.
+========================================= */
+
+function highlightInteractions() {
+
+    const viewer = state.dockingViewer;
+
+    if (!viewer || !state.dockingData) {
+        return;
+    }
+
+    if (state.contactsVisible) {
+
+        applyCombinedStyle(
+            viewer,
+            state.dockingRepresentation
+        );
+
+        viewer.render();
+
+        state.contactsVisible = false;
+
+        return;
+    }
+
+    const chainA = viewer.selectedAtoms({
+        chain: "A"
+    });
+
+    const chainB = viewer.selectedAtoms({
+        chain: "B"
+    });
+
+    if (!chainA.length || !chainB.length) {
+
+        showToast(
+            "Chain A ose Chain B mungon në strukturë.",
+            "warning"
+        );
+
+        return;
+    }
+
+    const totalAtoms = chainA.length + chainB.length;
+
+    if (totalAtoms > 100000) {
+
+        showToast(
+            "Struktura është shumë e madhe për analizën lokale të kontakteve.",
+            "warning"
+        );
+
+        return;
+    }
+
+    try {
+
+        const distance = 4;
+
+        viewer.addStyle(
+            {
+                chain: "A",
+                within: {
+                    distance,
+                    sel: { chain: "B" }
+                }
+            },
+            {
+                stick: {
+                    color: CONFIG.colors.contact,
+                    radius: 0.16
+                }
+            }
+        );
+
+        viewer.addStyle(
+            {
+                chain: "B",
+                within: {
+                    distance,
+                    sel: { chain: "A" }
+                }
+            },
+            {
+                stick: {
+                    color: CONFIG.colors.contact,
+                    radius: 0.16
+                }
+            }
+        );
+
+        viewer.render();
+
+        state.contactsVisible = true;
+
+        showToast(
+            "U theksuan kontaktet gjeometrike deri në 4 Å.",
+            "info"
+        );
+
+    } catch (error) {
+
+        showToast(
+            "Kontaktet nuk mund të vizualizoheshin.",
+            "error"
+        );
+    }
+}
+
+/* =========================================
+   EXPORT HELPERS
+========================================= */
+
+function downloadURL(url, filename) {
+
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = filename;
+
+    document.body.appendChild(link);
+
+    link.click();
+
+    link.remove();
+}
+
+function downloadFile(content, filename, type) {
+
+    const blob = new Blob(
+        [content],
+        { type }
+    );
+
+    const url = URL.createObjectURL(blob);
+
+    downloadURL(url, filename);
+
+    setTimeout(() => {
+        URL.revokeObjectURL(url);
+    }, 1000);
+}
+
+/* =========================================
+   EXPORT PDB
+========================================= */
+
+function exportPDB() {
+
+    if (!state.dockingData?.combined_pdb_content) {
+
+        showToast(
+            "Nuk ka strukturë për eksport.",
+            "warning"
+        );
+
+        return;
+    }
+
+    downloadFile(
+        state.dockingData.combined_pdb_content,
+        `proteinlab_structure_${Date.now()}.pdb`,
+        "text/plain"
+    );
+
+    showToast(
+        "Skedari PDB u eksportua.",
+        "success"
+    );
+}
+
+/* =========================================
+   EXPORT IMAGE
+========================================= */
+
+function exportImage() {
+
+    const viewer =
+        state.currentModal === "dockingModal"
+            ? state.dockingViewer
+            : state.mainViewer;
+
+    if (!viewer || !state.dockingData) {
+
+        showToast(
+            "Nuk ka imazh për eksport.",
+            "warning"
+        );
+
+        return;
+    }
+
+    try {
+
+        downloadURL(
+            viewer.pngURI(),
+            `proteinlab_docking_${Date.now()}.png`
+        );
+
+        showToast(
+            "Imazhi PNG u eksportua.",
+            "success"
+        );
+
+    } catch (error) {
+
+        showToast(
+            "Gabim gjatë eksportimit të imazhit.",
+            "error"
+        );
+    }
+}
+
+/* =========================================
+   EXPORT REPORT
+========================================= */
+
+function exportReport() {
+
+    if (!state.dockingData) {
+
+        showToast(
+            "Nuk ka të dhëna për raportin.",
+            "warning"
+        );
+
+        return;
+    }
+
+    const analysis =
+        state.dockingData.interaction_analysis || {};
+
+    const interactions =
+        analysis.potential_interactions || {};
+
+    const protein1 =
+        state.proteins[1]?.info || {};
+
+    const protein2 =
+        state.proteins[2]?.info || {};
+
+    const report = [
+        "PROTEINLAB",
+        "MOLECULAR INTERACTION REPORT",
+        "======================================",
+        "",
+        `Data: ${new Date().toLocaleString("sq-AL")}`,
+        "",
+        "PROTEINA A",
+        "--------------------------------------",
+        `Emri: ${displayValue(protein1.name)}`,
+        `UniProt: ${displayValue(protein1.uniprot_id)}`,
+        `Organizmi: ${displayValue(protein1.organism)}`,
+        `Gjatësia: ${displayValue(protein1.length)}`,
+        "",
+        "PROTEINA B",
+        "--------------------------------------",
+        `Emri: ${displayValue(protein2.name)}`,
+        `UniProt: ${displayValue(protein2.uniprot_id)}`,
+        `Organizmi: ${displayValue(protein2.organism)}`,
+        `Gjatësia: ${displayValue(protein2.length)}`,
+        "",
+        "REZULTATET E SIMULIMIT",
+        "--------------------------------------",
+        `Energjia: ${displayValue(analysis.binding_energy)} kcal/mol`,
+        `Forca: ${displayValue(analysis.interaction_strength)}`,
+        `Sipërfaqja e kontaktit: ${displayValue(analysis.contact_surface_area)}`,
+        "",
+        "NDËRVEPRIMET POTENCIALE",
+        "--------------------------------------",
+        `Hidrogjeni: ${displayValue(interactions.hydrogen_bonds)}`,
+        `Elektrostatike: ${displayValue(interactions.electrostatic_interactions)}`,
+        `Hidrofobike: ${displayValue(interactions.hydrophobic_interactions)}`,
+        `Van der Waals: ${displayValue(interactions.van_der_waals)}`,
+        "",
+        "SHËNIM",
+        "--------------------------------------",
+        "Rezultatet vijnë nga backend-i i aplikacionit.",
+        "Simulimi nuk përbën validim eksperimental.",
+        "",
+        "Generated by ProteinLab."
+    ].join("\n");
+
+    downloadFile(
+        report,
+        `proteinlab_report_${Date.now()}.txt`,
+        "text/plain;charset=utf-8"
+    );
+
+    showToast(
+        "Raporti u eksportua.",
+        "success"
+    );
+}
+
+/* =========================================
+   STATUS NOTIFICATIONS
+========================================= */
+
+function showStatus(message, type = "info") {
+
+    const container = $("statusDisplay");
+
+    const icons = {
+        success: "✓",
+        error: "!",
+        warning: "!",
+        info: "i"
+    };
+
+    clearTimeout(state.statusTimer);
+
+    container.className =
+        `status-section ${type}`;
+
+    $("statusMessage").textContent = message;
+
+    $("statusIcon").textContent =
+        icons[type] || "i";
+
+    container.hidden = false;
+
+    if (type === "success" || type === "info") {
+
+        state.statusTimer = setTimeout(
+            hideStatus,
+            7000
+        );
+    }
+}
+
+function hideStatus() {
+    $("statusDisplay").hidden = true;
+}
+
+/* =========================================
+   TOAST NOTIFICATIONS
+========================================= */
+
+function showToast(message, type = "info") {
+
+    const container = $("toastContainer");
+
+    while (container.children.length >= 3) {
+        container.firstElementChild.remove();
+    }
+
+    const toast = createElement(
+        "div",
+        `toast ${type}`,
+        message
+    );
+
+    container.appendChild(toast);
+
+    setTimeout(() => {
+        toast.remove();
+    }, 4500);
+}
+
+/* =========================================
+   HELP & ABOUT
+========================================= */
+
+function showHelp() {
+    openModal("helpModal");
+}
+
+function showAbout() {
+
+    showStatus(
+        "ProteinLab është një platformë për vizualizimin, " +
+        "krahasimin dhe simulimin e strukturave molekulare " +
+        "me UniProt, AlphaFold dhe 3Dmol.js.",
+        "info"
+    );
+
+    $("statusDisplay").scrollIntoView({
+        behavior: "smooth",
+        block: "center"
+    });
+}
+
+/* =========================================
+   CLEANUP
+========================================= */
+
+window.addEventListener("pagehide", () => {
+
+    if (state.controller) {
+        state.controller.abort();
+    }
+
+    clearTimeout(state.resizeTimer);
+    clearTimeout(state.statusTimer);
+
+    [
+        state.mainViewer,
+        state.modalViewer,
+        state.dockingViewer
+    ].forEach(viewer => {
+
+        if (
+            viewer &&
+            typeof viewer.stopAnimate === "function"
+        ) {
+            viewer.stopAnimate();
+        }
+    });
+});
