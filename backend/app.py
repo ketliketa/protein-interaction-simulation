@@ -1,82 +1,54 @@
-from flask import Flask, request, jsonify, send_from_directory
-from flask_cors import CORS
-from fetch_structures import get_protein_structure_and_info
-from docking import simulate_docking
 import os
-import tempfile
+import requests
+from flask import Flask, request, jsonify, Response
+from flask_cors import CORS
+from fetch_structures import get_protein_structure_and_info, download_alphafold_structure
+from docking import simulate_docking
 
-app = Flask(__name__)
-CORS(app)
+app = Flask(__name__, static_folder=None)
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024
+CORS(app, origins=['https://protein-interaction-simulation-fron.vercel.app', 'http://localhost:3000', 'http://localhost:5500', 'http://127.0.0.1:5500'])
 
-MODEL_DIR = os.path.join(tempfile.gettempdir(), "models")
-os.makedirs(MODEL_DIR, exist_ok=True)
-
-
-@app.route("/", methods=["GET"])
-@app.route("/health", methods=["GET"])
+@app.get('/')
+@app.get('/health')
 def health():
-    return jsonify({
-        "status": "online",
-        "service": "Protein Interaction API"
-    }), 200
+    return jsonify(status='online', service='Protein Interaction API')
 
-
-@app.route("/protein", methods=["POST"])
-def get_protein():
-    data = request.get_json(silent=True) or {}
-    name = data.get("protein")
-
+@app.post('/protein')
+def protein():
+    data = request.get_json(silent=True)
+    name = data.get('protein') if isinstance(data, dict) else None
     if not isinstance(name, str) or not name.strip():
-        return jsonify({
-            "error": "Emri i proteinës mungon"
-        }), 400
-
+        return jsonify(error='Emri i proteinës mungon'), 400
     try:
-        result = get_protein_structure_and_info(name)
-        return jsonify(result)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify(get_protein_structure_and_info(name))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except requests.RequestException:
+        return jsonify(error='UniProt ose AlphaFold nuk është i disponueshëm. Provo përsëri.'), 502
 
-
-@app.route("/dock", methods=["POST"])
-def dock_proteins():
-    data = request.get_json(silent=True) or {}
-    paths = []
-
-    for key in ("file1", "file2"):
-        value = data.get(key)
-
-        if not isinstance(value, str):
-            return jsonify({"error": "Skedarët mungojnë"}), 400
-
-        path = os.path.realpath(value)
-
-        if (
-            os.path.commonpath([MODEL_DIR, path]) != MODEL_DIR
-            or not path.lower().endswith(".pdb")
-            or not os.path.isfile(path)
-        ):
-            return jsonify({
-                "error": "Skedari PDB nuk është i disponueshëm"
-            }), 400
-
-        paths.append(path)
-
+@app.post('/dock')
+def dock():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error='Të dhënat mungojnë'), 400
     try:
-        result = simulate_docking(*paths)
-        return jsonify(result)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify(simulate_docking(data.get('file1'), data.get('file2')))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except requests.RequestException:
+        return jsonify(error='AlphaFold nuk është i disponueshëm. Provo përsëri.'), 502
 
+@app.get('/static/<filename>')
+def model(filename):
+    if not filename.endswith('.pdb'):
+        return jsonify(error='Skedar i pavlefshëm'), 400
+    try:
+        return Response(download_alphafold_structure(filename[:-4]), mimetype='text/plain')
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except requests.RequestException:
+        return jsonify(error='AlphaFold nuk është i disponueshëm'), 502
 
-@app.route("/static/<path:filename>")
-def static_files(filename):
-    return send_from_directory(MODEL_DIR, filename)
-
-
-if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=int(os.environ.get("PORT", 5000)),
-        debug=False
-    )
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', '5000')), debug=False)
