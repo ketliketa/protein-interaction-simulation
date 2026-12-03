@@ -1,413 +1,763 @@
+
 <!DOCTYPE html>
 <html lang="sq">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🧬 Protein Interaction Visualizer</title>
-    
-    <!-- 3Dmol.js për vizualizimin e strukturave molekulare -->
-    <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
-    
-    <!-- CSS i jashtëm -->
+
+    <meta name="description" content="Platformë për vizualizimin dhe analizën e ndërveprimit të proteinave në 3D">
+
+    <title>ProteinLab — Molecular Workspace</title>
+
     <link rel="stylesheet" href="style.css">
-    
-    <!-- Meta tags për SEO dhe social media -->
-    <meta name="description" content="Aplikacion për vizualizimin dhe simulimin e ndërveprimit të proteinave në 3D">
-    <meta name="keywords" content="proteina, biokimi, vizualizim 3D, docking, simulim molekular">
-    <meta name="author" content="Protein Interaction Visualizer Team">
-    
-    <!-- Open Graph për social media -->
-    <meta property="og:title" content="Protein Interaction Visualizer">
-    <meta property="og:description" content="Vizualizoni dhe simuloni ndërveprimin e proteinave në 3D">
-    <meta property="og:type" content="website">
-    
-    <!-- Favicon -->
-    <link rel="icon" type="image/x-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
-    
-    <!-- Preload për performancë më të mirë -->
-    <link rel="preconnect" href="https://3Dmol.org">
-    <link rel="preconnect" href="http://localhost:5000">
+
+    <script defer src="https://3Dmol.org/build/3Dmol-min.js"></script>
+    <script defer src="script.js"></script>
 </head>
+
 <body>
-    <!-- Container kryesor -->
-    <div class="container">
-        
-        <!-- Header -->
-        <header class="header">
-            <h1 class="main-title">
-                <span class="icon">🧬</span>
-                Simulimi i Ndërveprimit të Proteinave
-                <span class="icon">🔬</span>
-            </h1>
-            <p class="subtitle">
-                Zbuloni dhe analizoni ndërveprimet molekulare në 3D
-            </p>
+
+    <!-- NAVIGATION -->
+
+    <nav class="navbar">
+        <div class="nav-container">
+
+            <a href="./" class="brand">
+                <div class="brand-logo">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M6 3c0 9 12 9 12 18M18 3C18 12 6 12 6 21"
+                              stroke="currentColor"
+                              stroke-width="1.8"
+                              stroke-linecap="round"/>
+                        <path d="M7 5h10M9 9h6M9 15h6M7 19h10"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linecap="round"/>
+                    </svg>
+                </div>
+
+                <div>
+                    <div class="brand-name">Protein<span>Lab.</span></div>
+                    <div class="brand-subtitle">MOLECULAR WORKSPACE</div>
+                </div>
+            </a>
+
+            <div class="nav-actions">
+                <div class="connection-status" id="connectionStatus">
+                    <span class="connection-dot"></span>
+                    <span id="connectionText">Duke u lidhur</span>
+                </div>
+
+                <button class="secondary-button" onclick="showHelp()">
+                    Ndihmë
+                </button>
+            </div>
+
+        </div>
+    </nav>
+
+    <!-- MAIN CONTENT -->
+
+    <main class="container">
+
+        <!-- HERO -->
+
+        <header class="hero">
+
+            <div class="hero-content">
+
+                <div class="eyebrow">
+                    <span class="small-dot"></span>
+                    MOLECULAR RESEARCH PLATFORM
+                </div>
+
+                <h1>
+                    Eksploro strukturën.
+                    <br>
+                    <span>Kupto ndërveprimin.</span>
+                </h1>
+
+                <p>
+                    Vizualizo, krahaso dhe analizo strukturat molekulare
+                    të proteinave në një ambient interaktiv 3D.
+                </p>
+
+                <div class="hero-tags">
+                    <span>3D Visualization</span>
+                    <span>Protein Analysis</span>
+                    <span>Molecular Docking</span>
+                </div>
+
+            </div>
+
+            <div class="hero-illustration" aria-hidden="true">
+
+                <svg viewBox="0 0 320 260" fill="none">
+
+                    <circle cx="160" cy="130" r="105"
+                            stroke="#334155" stroke-dasharray="4 8"/>
+
+                    <circle cx="160" cy="130" r="78"
+                            stroke="#334155"/>
+
+                    <g stroke="#6389ba" stroke-width="2">
+                        <path d="M65 70L127 40L185 78L250 45"/>
+                        <path d="M65 70L90 145L160 130L185 78"/>
+                        <path d="M90 145L53 210L135 228L160 130"/>
+                        <path d="M160 130L232 155L250 45"/>
+                        <path d="M232 155L260 220L135 228"/>
+                        <path d="M185 78L232 155"/>
+                    </g>
+
+                    <g fill="#94bfff">
+                        <circle cx="65" cy="70" r="10"/>
+                        <circle cx="127" cy="40" r="8"/>
+                        <circle cx="185" cy="78" r="15"/>
+                        <circle cx="250" cy="45" r="7"/>
+                        <circle cx="90" cy="145" r="12"/>
+                        <circle cx="160" cy="130" r="22"/>
+                        <circle cx="53" cy="210" r="7"/>
+                        <circle cx="135" cy="228" r="12"/>
+                        <circle cx="232" cy="155" r="16"/>
+                        <circle cx="260" cy="220" r="8"/>
+                    </g>
+
+                    <circle cx="160" cy="130" r="32"
+                            stroke="#94bfff" stroke-opacity=".4"/>
+
+                </svg>
+
+            </div>
+
         </header>
 
-        <!-- Seksioni i inputeve -->
-        <section class="input-section" aria-label="Kontrollet e proteinave">
-            <div class="protein-controls">
-                
-                <!-- Proteina e parë -->
-                <div class="protein-input-group">
-                    <label for="protein1" class="input-label">
-                        <span class="protein-number">1</span>
-                        Proteina e Parë
-                    </label>
-                    <div class="input-container">
-                        <input 
-                            type="text" 
-                            id="protein1" 
-                            class="protein-input" 
-                            placeholder="Shkruani emrin e proteinës (p.sh. insulin, hemoglobin)"
-                            aria-describedby="protein1-help"
-                            autocomplete="off"
-                            spellcheck="false"
-                        >
-                        <button 
-                            type="button" 
-                            class="load-button" 
-                            onclick="loadProtein(1)"
-                            aria-label="Ngarko proteinën e parë"
-                        >
-                            <span class="button-icon">📊</span>
-                            <span class="button-text">Ngarko Proteinën</span>
-                        </button>
+        <!-- WORKSPACE HEADER -->
+
+        <div class="section-heading">
+            <div>
+                <div class="section-index">01 / WORKSPACE</div>
+                <h2>Konfigurimi i proteinave</h2>
+                <p>Zgjidh dy proteina për të filluar analizën.</p>
+            </div>
+
+            <div class="loaded-counter">
+                <strong id="loadedCount">0</strong>
+                <span>/ 2 proteina të ngarkuara</span>
+            </div>
+        </div>
+
+        <!-- PROTEIN INPUTS -->
+
+        <section class="protein-grid">
+
+            <!-- PROTEIN A -->
+
+            <article class="protein-card protein-a">
+
+                <div class="card-heading">
+                    <div class="protein-icon">A</div>
+
+                    <div class="protein-heading-text">
+                        <h3>Proteina e parë</h3>
+                        <p>PRIMARY MOLECULE</p>
                     </div>
-                    <small id="protein1-help" class="input-help">
-                        Shembuj: insulin, hemoglobin, lysozyme, albumin
-                    </small>
+
+                    <span class="protein-status" id="proteinStatus1">
+                        Në pritje
+                    </span>
                 </div>
 
-                <!-- Proteina e dytë -->
-                <div class="protein-input-group">
-                    <label for="protein2" class="input-label">
-                        <span class="protein-number">2</span>
-                        Proteina e Dytë
-                    </label>
-                    <div class="input-container">
-                        <input 
-                            type="text" 
-                            id="protein2" 
-                            class="protein-input" 
-                            placeholder="Shkruani emrin e proteinës së dytë"
-                            aria-describedby="protein2-help"
-                            autocomplete="off"
-                            spellcheck="false"
-                        >
-                        <button 
-                            type="button" 
-                            class="load-button" 
-                            onclick="loadProtein(2)"
-                            aria-label="Ngarko proteinën e dytë"
-                        >
-                            <span class="button-icon">📊</span>
-                            <span class="button-text">Ngarko Proteinën</span>
-                        </button>
-                    </div>
-                    <small id="protein2-help" class="input-help">
-                        Kërkoni proteina që mund të ndërveprojnë me të parën
-                    </small>
-                </div>
+                <label for="protein1">Emri i proteinës</label>
 
-                <!-- Butoni për bashkimin -->
-                <div class="dock-section">
-                    <button 
-                        type="button" 
-                        class="dock-button" 
-                        onclick="combineProteins()"
-                        aria-label="Simuloj bashkimin e proteinave"
-                        disabled
-                        id="dockButton"
+                <div class="input-container">
+                    <input
+                        type="text"
+                        id="protein1"
+                        placeholder="P.sh. insulin"
+                        autocomplete="off"
+                        spellcheck="false"
                     >
-                        <span class="button-icon">🔗</span>
-                        <span class="button-text">Simuloj Bashkimin e Proteinave</span>
-                        <span class="button-subtext">Ngarko të dy proteinat fillimisht</span>
+
+                    <button
+                        class="load-button"
+                        data-slot="1"
+                        onclick="loadProtein(1)"
+                    >
+                        Ngarko
+                        <span>↗</span>
                     </button>
                 </div>
-            </div>
+
+                <div class="suggestions">
+                    <span>Sugjerime</span>
+
+                    <button onclick="selectProtein(1, 'insulin')">
+                        Insulin
+                    </button>
+
+                    <button onclick="selectProtein(1, 'hemoglobin')">
+                        Hemoglobin
+                    </button>
+
+                    <button onclick="selectProtein(1, 'albumin')">
+                        Albumin
+                    </button>
+                </div>
+
+                <div class="protein-summary" id="proteinSummary1">
+                    Asnjë proteinë e përzgjedhur.
+                </div>
+
+                <button
+                    class="details-button"
+                    id="detailsButton1"
+                    onclick="openProteinDetails(1)"
+                    hidden
+                >
+                    Shiko informacionin e proteinës →
+                </button>
+
+            </article>
+
+            <!-- PROTEIN B -->
+
+            <article class="protein-card protein-b">
+
+                <div class="card-heading">
+                    <div class="protein-icon">B</div>
+
+                    <div class="protein-heading-text">
+                        <h3>Proteina e dytë</h3>
+                        <p>SECONDARY MOLECULE</p>
+                    </div>
+
+                    <span class="protein-status" id="proteinStatus2">
+                        Në pritje
+                    </span>
+                </div>
+
+                <label for="protein2">Emri i proteinës</label>
+
+                <div class="input-container">
+                    <input
+                        type="text"
+                        id="protein2"
+                        placeholder="P.sh. lysozyme"
+                        autocomplete="off"
+                        spellcheck="false"
+                    >
+
+                    <button
+                        class="load-button"
+                        data-slot="2"
+                        onclick="loadProtein(2)"
+                    >
+                        Ngarko
+                        <span>↗</span>
+                    </button>
+                </div>
+
+                <div class="suggestions">
+                    <span>Sugjerime</span>
+
+                    <button onclick="selectProtein(2, 'lysozyme')">
+                        Lysozyme
+                    </button>
+
+                    <button onclick="selectProtein(2, 'collagen')">
+                        Collagen
+                    </button>
+
+                    <button onclick="selectProtein(2, 'albumin')">
+                        Albumin
+                    </button>
+                </div>
+
+                <div class="protein-summary" id="proteinSummary2">
+                    Asnjë proteinë e përzgjedhur.
+                </div>
+
+                <button
+                    class="details-button"
+                    id="detailsButton2"
+                    onclick="openProteinDetails(2)"
+                    hidden
+                >
+                    Shiko informacionin e proteinës →
+                </button>
+
+            </article>
+
         </section>
 
-        <!-- Seksioni i loading-ut -->
-        <section class="loading-section" id="loadingDiv" style="display: none;" aria-live="polite">
+        <!-- DOCKING -->
+
+        <section class="dock-section">
+
+            <div class="dock-description">
+                <div class="dock-symbol">A + B</div>
+
+                <div>
+                    <h3>Simulimi i ndërveprimit</h3>
+                    <p id="dockDescription">
+                        Ngarko të dy proteinat për të vazhduar.
+                    </p>
+                </div>
+            </div>
+
+            <button
+                id="dockButton"
+                class="dock-button"
+                onclick="combineProteins()"
+                disabled
+            >
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-2 2M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l2-2"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"/>
+                </svg>
+
+                Simulo bashkimin
+
+                <span>→</span>
+            </button>
+
+        </section>
+
+        <!-- LOADING -->
+
+        <section class="loading-section" id="loadingDiv" hidden>
+
             <div class="loading-content">
-                <div class="spinner" aria-hidden="true"></div>
-                <p class="loading-text" id="loadingText">Duke procesuar...</p>
-                <div class="loading-progress">
-                    <div class="progress-bar" id="progressBar"></div>
+                <div class="spinner"></div>
+
+                <div class="loading-info">
+                    <strong id="loadingText">Duke procesuar...</strong>
+                    <p>Po komunikojmë me serverin molekular.</p>
                 </div>
+
+                <button
+                    class="secondary-button"
+                    onclick="cancelRequest()"
+                >
+                    Anulo
+                </button>
             </div>
+
+            <div class="loading-progress">
+                <div class="progress-bar"></div>
+            </div>
+
         </section>
 
-        <!-- Seksioni i statusit -->
-        <section class="status-section" id="statusDisplay" style="display: none;" aria-live="polite">
-            <div class="status-content">
-                <h3 class="status-title">
-                    <span class="status-icon" id="statusIcon">ℹ️</span>
-                    Statusi i Operacionit
-                </h3>
-                <p class="status-message" id="statusMessage"></p>
-                <div class="status-details" id="statusDetails" style="display: none;"></div>
-            </div>
+        <!-- STATUS -->
+
+        <section id="statusDisplay" class="status-section" hidden>
+            <span id="statusIcon">i</span>
+            <p id="statusMessage"></p>
+            <button onclick="hideStatus()" aria-label="Mbyll">×</button>
         </section>
 
-        <!-- Visualizuesi 3D kryesor -->
-        <section class="viewer-section" aria-label="Visualizuesi i strukturave 3D">
+        <!-- 3D VIEWER -->
+
+        <div class="section-heading viewer-heading">
+            <div>
+                <div class="section-index">02 / VISUALIZATION</div>
+                <h2>Laboratori molekular</h2>
+                <p>Eksploro strukturat në hapësirën tridimensionale.</p>
+            </div>
+        </div>
+
+        <section class="viewer-section" id="viewerSection">
+
             <div class="viewer-header">
-                <h2 class="viewer-title">
-                    <span class="viewer-icon">🔬</span>
-                    Visualizuesi i Strukturave 3D
-                </h2>
+
+                <div class="viewer-title">
+                    <span class="small-dot"></span>
+                    Molecular Viewer
+                    <span class="viewer-badge">3D</span>
+                </div>
+
                 <div class="viewer-controls">
-                    <button type="button" class="control-button" onclick="resetViewer()" title="Rivendos pamjen">
-                        <span>🔄</span>
+
+                    <select id="representation" onchange="changeRepresentation()">
+                        <option value="cartoon">Cartoon</option>
+                        <option value="stick">Stick</option>
+                        <option value="sphere">Sphere</option>
+                        <option value="line">Line</option>
+                    </select>
+
+                    <button
+                        class="control-button"
+                        onclick="resetViewer()"
+                        title="Rivendos pamjen"
+                        aria-label="Rivendos pamjen"
+                    >
+                        ↻
                     </button>
-                    <button type="button" class="control-button" onclick="toggleFullscreen()" title="Ekran i plotë">
-                        <span>⛶</span>
+
+                    <button
+                        class="control-button"
+                        onclick="takeScreenshot()"
+                        title="Ruaj imazhin"
+                        aria-label="Ruaj imazhin"
+                    >
+                        ↓
                     </button>
-                    <button type="button" class="control-button" onclick="takeScreenshot()" title="Foto e ekranit">
-                        <span>📸</span>
+
+                    <button
+                        class="control-button"
+                        onclick="toggleFullscreen()"
+                        title="Ekran i plotë"
+                        aria-label="Ekran i plotë"
+                    >
+                        ⛶
                     </button>
+
                 </div>
+
             </div>
-            <div id="viewer" class="molecular-viewer" aria-label="Viewer i molekulave 3D"></div>
-            <div class="viewer-legend">
-                <div class="legend-item">
-                    <div class="legend-color" style="background: #1e88e5;"></div>
-                    <span>Proteina 1 (Chain A)</span>
+
+            <div class="viewer-wrapper">
+
+                <div id="viewer" class="molecular-viewer"></div>
+
+                <div class="viewer-empty" id="viewerEmpty">
+
+                    <div class="empty-icon">
+
+                        <svg viewBox="0 0 80 80" fill="none">
+                            <ellipse cx="40" cy="40" rx="32" ry="13"
+                                     stroke="currentColor"
+                                     stroke-width="1.5"/>
+
+                            <ellipse cx="40" cy="40" rx="32" ry="13"
+                                     transform="rotate(60 40 40)"
+                                     stroke="currentColor"
+                                     stroke-width="1.5"/>
+
+                            <ellipse cx="40" cy="40" rx="32" ry="13"
+                                     transform="rotate(120 40 40)"
+                                     stroke="currentColor"
+                                     stroke-width="1.5"/>
+
+                            <circle cx="40" cy="40" r="5"
+                                    fill="currentColor"/>
+                        </svg>
+
+                    </div>
+
+                    <h3>Hapësira jote molekulare</h3>
+
+                    <p>
+                        Ngarko një proteinë për të shfaqur
+                        strukturën e saj këtu.
+                    </p>
+
                 </div>
-                <div class="legend-item">
-                    <div class="legend-color" style="background: #d32f2f;"></div>
-                    <span>Proteina 2 (Chain B)</span>
+
+                <div class="viewer-coordinate">
+                    <span class="axis-x">X</span>
+                    <span class="axis-y">Y</span>
+                    <span class="axis-z">Z</span>
                 </div>
-                <div class="legend-item">
-                    <div class="legend-color" style="background: #7b1fa2;"></div>
-                    <span>Zona e Kontaktit</span>
-                </div>
+
+                <div class="viewer-watermark">PROTEINLAB / 3D</div>
+
             </div>
+
+            <div class="viewer-footer">
+
+                <div class="viewer-legend">
+
+                    <span>
+                        <i class="legend-color blue"></i>
+                        Proteina A
+                    </span>
+
+                    <span>
+                        <i class="legend-color red"></i>
+                        Proteina B
+                    </span>
+
+                    <span>
+                        <i class="legend-color purple"></i>
+                        Kontaktet
+                    </span>
+
+                </div>
+
+                <div class="viewer-hint">
+                    Tërhiq për rotacion · Scroll për zoom
+                </div>
+
+            </div>
+
         </section>
 
-        <!-- Footer -->
-        <footer class="footer">
-            <div class="footer-content">
-                <p class="footer-text">
-                    © 2025 Protein Interaction Visualizer | 
-                    <a href="#" onclick="showAbout()" class="footer-link">Rreth Aplikacionit</a> | 
-                    <a href="#" onclick="showHelp()" class="footer-link">Ndihmë</a>
-                </p>
-                <div class="footer-credits">
-                    <small>
-                        Përdor të dhëna nga 
-                        <a href="https://www.uniprot.org/" target="_blank" rel="noopener" class="external-link">UniProt</a> dhe 
-                        <a href="https://alphafold.ebi.ac.uk/" target="_blank" rel="noopener" class="external-link">AlphaFold</a>
-                    </small>
-                </div>
-            </div>
-        </footer>
-    </div>
+        <!-- ANALYSIS -->
 
-    <!-- Modal për informacionet e proteinës -->
-    <div id="proteinModal" class="modal" role="dialog" aria-labelledby="proteinModalTitle" aria-hidden="true">
-        <div class="modal-overlay" onclick="closeModal()" aria-label="Mbyll modalin"></div>
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2 id="proteinModalTitle" class="modal-title">
-                    <span class="modal-icon">🧬</span>
-                    Informacione mbi Proteinën
-                </h2>
-                <button 
-                    type="button" 
-                    class="close-button" 
-                    onclick="closeModal()"
-                    aria-label="Mbyll modalin"
+        <section id="analysisSection" hidden>
+
+            <div class="section-heading">
+                <div>
+                    <div class="section-index">03 / RESULTS</div>
+                    <h2>Rezultatet e analizës</h2>
+                    <p>Të dhënat e gjeneruara nga simulimi.</p>
+                </div>
+
+                <button
+                    class="secondary-button"
+                    onclick="showDockingAnalysis()"
                 >
-                    <span aria-hidden="true">&times;</span>
+                    Analiza e plotë →
                 </button>
             </div>
-            
-            <div class="modal-body">
-                <div class="modal-left">
-                    <div class="modal-viewer-container">
-                        <div id="modalViewer" class="modal-viewer" aria-label="Viewer i proteinës në modal"></div>
-                        <div class="modal-viewer-controls">
-                            <button type="button" onclick="rotateModalViewer()" title="Rrotullo strukturën">
-                                <span>🔄</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="modal-right">
-                    <div class="info-section">
-                        <h3 class="info-section-title">
-                            <span class="info-icon">📋</span>
-                            Detajet e Proteinës
-                        </h3>
-                        <div id="modalInfo" class="info-content"></div>
-                    </div>
-                    
-                    <div class="info-section">
-                        <h3 class="info-section-title">
-                            <span class="info-icon">⚛️</span>
-                            Analiza e Strukturës
-                        </h3>
-                        <div id="modalStructureInfo" class="info-content"></div>
-                    </div>
-                </div>
+
+            <div class="results-grid" id="analysisResults"></div>
+
+        </section>
+
+        <!-- DATA SOURCES -->
+
+        <section class="sources-section">
+
+            <div>
+                <div class="section-index">SCIENTIFIC DATA</div>
+                <h3>Burimet e të dhënave</h3>
             </div>
+
+            <div class="source-links">
+                <a href="https://www.uniprot.org/"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                    UniProt ↗
+                </a>
+
+                <a href="https://alphafold.ebi.ac.uk/"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                    AlphaFold ↗
+                </a>
+
+                <a href="https://3dmol.org/"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                    3Dmol.js ↗
+                </a>
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- FOOTER -->
+
+    <footer class="footer">
+        <div class="footer-content">
+
+            <div>
+                <strong>ProteinLab.</strong>
+                <p>Molecular Interaction Visualizer</p>
+            </div>
+
+            <div class="footer-links">
+                <button onclick="showAbout()">Rreth aplikacionit</button>
+                <button onclick="showHelp()">Dokumentacioni</button>
+            </div>
+
+            <span>© 2026 ProteinLab</span>
+
         </div>
+    </footer>
+
+    <!-- PROTEIN MODAL -->
+
+    <div class="modal" id="proteinModal" role="dialog"
+         aria-modal="true" aria-labelledby="proteinModalTitle" hidden>
+
+        <div class="modal-overlay" onclick="closeModal('proteinModal')"></div>
+
+        <div class="modal-content">
+
+            <div class="modal-header">
+                <div>
+                    <div class="section-index">MOLECULAR PROFILE</div>
+                    <h2 id="proteinModalTitle">Informacioni i proteinës</h2>
+                </div>
+
+                <button class="close-button"
+                        onclick="closeModal('proteinModal')"
+                        aria-label="Mbyll">×</button>
+            </div>
+
+            <div class="modal-body">
+
+                <div class="modal-left">
+
+                    <div class="modal-viewer-container">
+
+                        <div id="modalViewer" class="modal-viewer"></div>
+
+                        <button class="floating-control"
+                                onclick="rotateModalViewer()">
+                            ↻
+                        </button>
+
+                    </div>
+
+                </div>
+
+                <div class="modal-right">
+
+                    <div class="info-section">
+                        <h3>Informacion i përgjithshëm</h3>
+                        <div id="modalInfo"></div>
+                    </div>
+
+                    <div class="info-section">
+                        <h3>Analiza strukturore</h3>
+                        <div id="modalStructureInfo"></div>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
     </div>
 
-    <!-- Modal për analizën e bashkimit -->
-    <div id="dockingModal" class="modal" role="dialog" aria-labelledby="dockingModalTitle" aria-hidden="true">
-        <div class="modal-overlay" onclick="closeDockingModal()" aria-label="Mbyll modalin e bashkimit"></div>
+    <!-- DOCKING MODAL -->
+
+    <div class="modal" id="dockingModal" role="dialog"
+         aria-modal="true" aria-labelledby="dockingModalTitle" hidden>
+
+        <div class="modal-overlay" onclick="closeModal('dockingModal')"></div>
+
         <div class="modal-content modal-large">
+
             <div class="modal-header">
-                <h2 id="dockingModalTitle" class="modal-title">
-                    <span class="modal-icon">🔬</span>
-                    Analiza e Bashkimit të Proteinave
-                </h2>
-                <button 
-                    type="button" 
-                    class="close-button" 
-                    onclick="closeDockingModal()"
-                    aria-label="Mbyll modalin e bashkimit"
-                >
-                    <span aria-hidden="true">&times;</span>
-                </button>
+                <div>
+                    <div class="section-index">INTERACTION ANALYSIS</div>
+                    <h2 id="dockingModalTitle">Analiza e bashkimit</h2>
+                </div>
+
+                <button class="close-button"
+                        onclick="closeModal('dockingModal')"
+                        aria-label="Mbyll">×</button>
             </div>
-            
+
             <div class="modal-body">
+
                 <div class="modal-left">
+
                     <div class="modal-viewer-container">
-                        <div id="dockingViewer" class="modal-viewer" aria-label="Viewer i bashkimit në modal"></div>
-                        <div class="docking-viewer-controls">
-                            <button type="button" onclick="toggleDockingView()" title="Ndrysho pamjen">
-                                <span>👁️</span>
-                            </button>
-                            <button type="button" onclick="highlightInteractions()" title="Thekso ndërveprimet">
-                                <span>💡</span>
-                            </button>
+
+                        <div id="dockingViewer" class="modal-viewer"></div>
+
+                        <div class="floating-controls">
+
+                            <button class="control-button"
+                                    onclick="toggleDockingView()"
+                                    title="Ndrysho pamjen">◈</button>
+
+                            <button class="control-button"
+                                    onclick="highlightInteractions()"
+                                    title="Thekso kontaktet">◎</button>
+
                         </div>
+
                     </div>
+
                 </div>
-                
+
                 <div class="modal-right">
-                    <div class="analysis-section">
-                        <h3 class="analysis-title">
-                            <span class="analysis-icon">📊</span>
-                            Rezultatet e Analizës
-                        </h3>
-                        <div id="dockingAnalysis" class="analysis-content"></div>
+
+                    <div class="info-section">
+                        <h3>Rezultatet molekulare</h3>
+                        <div id="dockingAnalysis"></div>
                     </div>
-                    
-                    <div class="export-section">
-                        <h3 class="export-title">
-                            <span class="export-icon">💾</span>
-                            Eksporto Rezultatet
-                        </h3>
+
+                    <div class="info-section">
+                        <h3>Eksporto rezultatet</h3>
+
                         <div class="export-buttons">
-                            <button type="button" onclick="exportPDB()" class="export-button">
-                                <span>📄</span> Eksporto PDB
-                            </button>
-                            <button type="button" onclick="exportImage()" class="export-button">
-                                <span>🖼️</span> Eksporto Imazh
-                            </button>
-                            <button type="button" onclick="exportReport()" class="export-button">
-                                <span>📋</span> Raporti i Plotë
-                            </button>
+                            <button onclick="exportPDB()">PDB ↓</button>
+                            <button onclick="exportImage()">PNG ↓</button>
+                            <button onclick="exportReport()">Raport ↓</button>
                         </div>
                     </div>
+
                 </div>
+
             </div>
+
         </div>
+
     </div>
 
-    <!-- Modal për ndihmën -->
-    <div id="helpModal" class="modal" role="dialog" aria-labelledby="helpModalTitle" aria-hidden="true">
-        <div class="modal-overlay" onclick="closeHelpModal()" aria-label="Mbyll modalin e ndihmës"></div>
-        <div class="modal-content">
+    <!-- HELP MODAL -->
+
+    <div class="modal" id="helpModal" role="dialog"
+         aria-modal="true" aria-labelledby="helpTitle" hidden>
+
+        <div class="modal-overlay" onclick="closeModal('helpModal')"></div>
+
+        <div class="modal-content modal-small">
+
             <div class="modal-header">
-                <h2 id="helpModalTitle" class="modal-title">
-                    <span class="modal-icon">❓</span>
-                    Ndihmë për Përdorimin
-                </h2>
-                <button 
-                    type="button" 
-                    class="close-button" 
-                    onclick="closeHelpModal()"
-                    aria-label="Mbyll modalin e ndihmës"
-                >
-                    <span aria-hidden="true">&times;</span>
-                </button>
+                <h2 id="helpTitle">Si të përdorësh ProteinLab</h2>
+
+                <button class="close-button"
+                        onclick="closeModal('helpModal')"
+                        aria-label="Mbyll">×</button>
             </div>
-            
-            <div class="modal-body">
-                <div class="help-content">
-                    <div class="help-section">
-                        <h3>🚀 Si të Filloj</h3>
-                        <ol>
-                            <li>Shkruani emrin e proteinës së parë (p.sh. "insulin")</li>
-                            <li>Klikoni "Ngarko Proteinën" për ta vizualizuar</li>
-                            <li>Përsëriteni për proteinën e dytë</li>
-                            <li>Klikoni "Simuloj Bashkimin" për të parë ndërveprimin</li>
-                        </ol>
-                    </div>
-                    
-                    <div class="help-section">
-                        <h3>🔍 Shembuj Proteinash</h3>
-                        <ul>
-                            <li><strong>insulin</strong> - Hormoni i sheqerit</li>
-                            <li><strong>hemoglobin</strong> - Proteina e gjakut</li>
-                            <li><strong>lysozyme</strong> - Enzimë antibakteriale</li>
-                            <li><strong>albumin</strong> - Proteina kryesore e serumit</li>
-                            <li><strong>collagen</strong> - Proteina strukturore</li>
-                        </ul>
-                    </div>
-                    
-                    <div class="help-section">
-                        <h3>🎮 Kontrollet</h3>
-                        <ul>
-                            <li><strong>Klik dhe tërheq</strong> - Rrotullo strukturën</li>
-                            <li><strong>Scroll</strong> - Zoom in/out</li>
-                            <li><strong>Klik i djathtë</strong> - Zhvendos strukturën</li>
-                            <li><strong>Butonët</strong> - Rivendos, screenshot, fullscreen</li>
-                        </ul>
+
+            <div class="help-content">
+
+                <div class="help-step">
+                    <span>01</span>
+                    <div>
+                        <h3>Zgjidh proteinën</h3>
+                        <p>Shkruaj emrin ose përdor një nga sugjerimet.</p>
                     </div>
                 </div>
+
+                <div class="help-step">
+                    <span>02</span>
+                    <div>
+                        <h3>Ngarko strukturën</h3>
+                        <p>Kliko Ngarko për të marrë strukturën nga API.</p>
+                    </div>
+                </div>
+
+                <div class="help-step">
+                    <span>03</span>
+                    <div>
+                        <h3>Simulo ndërveprimin</h3>
+                        <p>Ngarko të dy proteinat dhe kliko Simulo bashkimin.</p>
+                    </div>
+                </div>
+
+                <div class="help-step">
+                    <span>04</span>
+                    <div>
+                        <h3>Eksporto rezultatet</h3>
+                        <p>Ruaj strukturën PDB, imazhin ose raportin.</p>
+                    </div>
+                </div>
+
             </div>
+
         </div>
+
     </div>
 
-    <!-- Toast notifications -->
+    <!-- TOAST -->
+
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <!-- JavaScript i jashtëm -->
-    <script src="script.js"></script>
-    
-    <!-- Service Worker për caching (opsionale) -->
-    <script>
-        // Regjistroj service worker për offline support
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', function() {
-                navigator.serviceWorker.register('/sw.js')
-                    .then(function(registration) {
-                        console.log('SW registered: ', registration);
-                    })
-                    .catch(function(registrationError) {
-                        console.log('SW registration failed: ', registrationError);
-                    });
-            });
-        }
-    </script>
-
-    <!-- Analytics (opsionale) -->
-    <script>
-        // Google Analytics ose statistika të tjera
-        // window.dataLayer = window.dataLayer || [];
-        // function gtag(){dataLayer.push(arguments);}
-        // gtag('js', new Date());
-        // gtag('config', 'GA_MEASUREMENT_ID');
-    </script>
 </body>
 </html>
