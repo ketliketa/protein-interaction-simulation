@@ -14,7 +14,7 @@ let currentViewer = null;
 let dockingData = null;
 
 // Konfigurimi i API-së
-const API_BASE_URL = 'http://localhost:5000';
+const API_BASE_URL = 'https://protein-interaction-api.vercel.app';
 
 // Cache për performancë më të mirë
 const cache = new Map();
